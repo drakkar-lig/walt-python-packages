@@ -211,26 +211,41 @@ def ip_in_walt_adm_network(input_ip):
         return ip(input_ip) in subnet
 
 
+RESOLV_CONF = Path("/etc/resolv.conf")
+
+
+def get_resolv_conf_id():
+    # identifies the current version of /etc/resolv.conf (None if missing)
+    try:
+        st = RESOLV_CONF.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+
 def get_dns_servers() -> [Union[str, IPv4Address]]:
     local_server_is_dns_server = False
     dns_list = []
-    with open("/etc/resolv.conf", "r") as f:
-        for line in f:
-            line = line.strip()
-            if len(line) == 0:
-                continue
-            if line[0] == "#":
-                continue
-            if line.startswith("nameserver"):
-                for dns_ip in line.split(" ")[1:]:
-                    dns_ip = ip_address(dns_ip)
-                    if dns_ip.version != 4:
-                        # Not supported by dhcpd in our IPv4 configuration
-                        continue
-                    if dns_ip.is_loopback:
-                        local_server_is_dns_server = True
-                        continue
-                    dns_list.append(dns_ip)
+    try:
+        lines = RESOLV_CONF.read_text().splitlines()
+    except FileNotFoundError:
+        lines = []  # e.g., no network yet
+    for line in lines:
+        line = line.strip()
+        if len(line) == 0:
+            continue
+        if line[0] == "#":
+            continue
+        if line.startswith("nameserver"):
+            for dns_ip in line.split(" ")[1:]:
+                dns_ip = ip_address(dns_ip)
+                if dns_ip.version != 4:
+                    # Not supported by dhcpd in our IPv4 configuration
+                    continue
+                if dns_ip.is_loopback:
+                    local_server_is_dns_server = True
+                    continue
+                dns_list.append(dns_ip)
     # If walt server is a DNS server, and no other DNS is available, let the
     # walt nodes use it (but not with its localhost address!)
     if local_server_is_dns_server and len(dns_list) == 0:
