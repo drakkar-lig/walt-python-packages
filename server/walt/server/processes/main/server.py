@@ -114,6 +114,7 @@ class Server(object):
         # the topology.
         self.dhcpd.update()
         self.named.update(force=True)
+        self.named.watch_resolv_conf()
         self.devices.prepare()
         self.nodes.prepare()
         # restore permanent expose sockets

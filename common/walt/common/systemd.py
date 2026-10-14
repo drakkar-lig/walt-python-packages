@@ -49,12 +49,20 @@ def install_unit(
     unit_file_path.write_bytes(unit_content)
     # install symlink(s) if unit file as 'WantedBy=...' patterns
     # (this will enable the unit)
+    wanted_by = set()
     for line in unit_content.splitlines():
         if line.startswith(b"WantedBy"):
-            w_by = line.decode("ascii").replace("=", " ").split()[1]
-            wants_path = install_dir / (w_by + ".wants") / unit_name
-            wants_path.parent.mkdir(parents=True, exist_ok=True)
-            failsafe_symlink(str(link_target), str(wants_path))
+            wanted_by |= set(line.decode("ascii").replace("=", " ").split()[1:])
+    for w_by in wanted_by:
+        wants_path = install_dir / (w_by + ".wants") / unit_name
+        wants_path.parent.mkdir(parents=True, exist_ok=True)
+        failsafe_symlink(str(link_target), str(wants_path))
+    # remove the symlinks of a previous version of the unit which are no
+    # longer declared (e.g., its 'WantedBy=...' line was removed, because
+    # the unit is now started by walt-server-daemon only)
+    for wants_path in install_dir.glob(f"*.wants/{unit_name}"):
+        if wants_path.is_symlink() and wants_path.parent.stem not in wanted_by:
+            wants_path.unlink()
 
 
 def disable_unit(

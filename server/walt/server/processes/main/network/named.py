@@ -5,12 +5,15 @@ from pathlib import Path
 from walt.server.processes.main.network.service import ServiceRestarter
 from walt.server.processes.main.network.service import async_systemd_service_restart_cmd
 from walt.server.tools import get_dns_servers, get_server_ip, get_walt_subnet, ip
+from walt.server.tools import get_resolv_conf_id
 
 NAMED_STATE_DIR = Path("/var/lib/walt/services/named")
 NAMED_CONF = NAMED_STATE_DIR / "named.conf"
 NAMED_WALT_FWD_ZONE = "walt.forward.zone"
 NAMED_WALT_REV_ZONE_PATTERN = "walt.%(rev_zone_name)s.reverse.zone"
 NAMED_PID_FILE = "/run/walt/named/named.pid"
+# period of the checks of /etc/resolv.conf (source of the dns forwarders)
+RESOLV_CONF_CHECK_PERIOD = 10
 
 def dump_warning(comment_char='#'):
     return """
@@ -194,20 +197,43 @@ FROM q1;
 class DNSServer:
     def __init__(self, db, ev_loop):
         self.db = db
+        self.ev_loop = ev_loop
+        self._resolv_conf_id = None
         restart_cmd = async_systemd_service_restart_cmd(
                 "walt-server-named.service", allow_reload=True)
         self.restarter = ServiceRestarter(ev_loop, "named", restart_cmd)
 
     def update(self, force=False, cb=None):
+        # record it before reading the file, so that a later change is seen
+        self._resolv_conf_id = get_resolv_conf_id()
         dns_info = self.db.execute(QUERY_DNS_INFO)
         changed = update_named_conf(dns_info)
-        if changed:
+        # force: e.g., at startup, named must be (re)started even if its
+        # configuration files did not change (walt-server-named.service is
+        # not started by systemd at boot); the restarter only restarts the
+        # service when the config version differs from the service version
+        if changed or force:
             self.restarter.inc_config_version()
-        if (not self.restarter.uptodate()) or force:
+        if not self.restarter.uptodate():
             self.restarter.restart(cb=cb)
         else:
             if cb is not None:
                 cb()
+
+    def watch_resolv_conf(self):
+        # the dns forwarders come from /etc/resolv.conf, which may change
+        # after the daemon has started (e.g., the DHCP lease of the server
+        # may come later at boot, since network-online.target does not wait
+        # for it with Debian ifupdown), so we check it periodically.
+        self.ev_loop.plan_event(
+            ts=time.time() + RESOLV_CONF_CHECK_PERIOD,
+            callback=self._check_resolv_conf,
+            repeat_delay=RESOLV_CONF_CHECK_PERIOD,
+        )
+
+    def _check_resolv_conf(self):
+        if get_resolv_conf_id() != self._resolv_conf_id:
+            self.update()
 
     def wf_update(self, wf, force=False, **env):
         self.update(force=force, cb=wf.next)
