@@ -199,19 +199,32 @@ The daemon and each subprocess is managed by an event loop (source code at
 `common/walt/common/evloop.py`).
 
 Basically the code works by plugging "listener objects" on the event loop. Each
-listener is responsible for managing a given file descriptor, which may be
+listener is responsible for managing a given file object, which may be
 the socket connected to a client, a server socket waiting for connections,
-the underlying pipe of a connector between two subprocesses, etc. The listener
-provides a method `fileno()` which returns this file descriptor, a method
-`handle_event()` called when the event loop detects an event related to this
-file descriptor, and a method `close()` for cleaning up.
+the underlying pipe of a connector between two subprocesses, etc.
 
 A new listener is plugged on the event loop by using:
-`ev_loop.register_listener(<listener>)`.
+`ev_loop.register_listener(<file>, <listener>)`.
+By default, the event loop waits for incoming data on `<file>`. Optional
+keyword argument `events` (and method `ev_loop.update_listener()`) allows to
+wait for other kinds of events, such as the possibility to write.
+
+The listener must provide two methods:
+* `handle_event(ts)`, called when the event loop detects an event on `<file>`;
+* `close()`, for cleaning up.
+
 If the listener has completed its work or detected a problem, the call to its
 method `handle_event()` should return `False`. In this case, the event loop
-will call `<listener>.close()` and automatically remove `<listener>` from its set
-of listeners.
+will remove `<listener>` from its set of listeners, call `<listener>.close()`,
+and then close `<file>`. One can also call `ev_loop.remove_listener(<listener>)`
+explicitly, for the same result.
+
+The event loop is the owner of `<file>`: it is the only component allowed to
+close it, so `<listener>.close()` should not do it. This prevents the event loop
+from watching a file descriptor which was closed behind its back (and possibly
+reused for another file). For safety, the event loop intercepts any direct call
+to `<file>.close()`, and turns it into a call to
+`ev_loop.remove_listener(<listener>)`.
 
 The event loop also handles planning events at a given time (look for calls to
 `plan_event()`), and simplifies running parallel shell or python commands (look for
