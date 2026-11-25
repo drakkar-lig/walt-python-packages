@@ -32,6 +32,10 @@ This appears to be a WalT server machine:
 Automatically recording server='localhost' in your client configuration.
 """
 
+MSG_CONF_EOF = """\
+Sorry, this command needs an answer to save in the configuration, but stdin
+is closed. Please run it again interactively."""
+
 MSG_DOWN = """\
 Sorry, this WalT server machine seems down.
 Cannot proceed with client configuration tests. Aborting."""
@@ -305,6 +309,7 @@ def resolve_new_user():
                              "to/from the docker hub?"),
                             okmsg=None,
                             komsg=None,
+                            eof_exit_msg=MSG_CONF_EOF,
                         )
                     conf_dict["registries"]["hub"]["enabled"] = use_hub
             else:
@@ -387,6 +392,7 @@ def resolve_registry_enabled(reg_name):
         f"Do you intend to push or pull images to/from the {reg_label}?",
         okmsg=None,
         komsg=None,
+        eof_exit_msg=MSG_CONF_EOF,
     )
     _do_enable_disable_registry(reg_name, enabled)
 

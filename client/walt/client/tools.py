@@ -1,10 +1,18 @@
 import sys
 
 
-def yes_or_no(msg, okmsg="OK.\n", komsg="OK.\n"):
+def yes_or_no(msg, okmsg="OK.\n", komsg="OK.\n", eof_exit_msg=None):
     while True:
         print("%s (y/n):" % msg, end=" ")
-        res = input()
+        try:
+            res = input()
+        except EOFError:
+            # stdin was closed (e.g., non-interactive use): answer "no",
+            # unless the caller would record this answer
+            print()
+            if eof_exit_msg is not None:
+                sys.exit(eof_exit_msg)
+            res = "n"
         if res == "y":
             if okmsg:
                 print(okmsg)
