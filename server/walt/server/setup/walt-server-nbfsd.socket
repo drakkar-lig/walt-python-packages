@@ -15,7 +15,12 @@ Description=NBFS daemon listening socket
 ListenStream=0.0.0.0:5959
 ListenStream=[::]:5959
 BindIPv6Only=ipv6-only
-ListenDatagram=/run/nbfsd/ctl.sock
+# (nbfsdctl -s /run/walt/nbfsd/ctl.sock, or NBFSD_CTL_SOCKET=<that path>)
+ListenDatagram=/run/walt/nbfsd/ctl.sock
+# nbfsd also refuses requests from other users than root
+SocketMode=0600
+# credentials of the first request too (the one which may start nbfsd)
+PassCredentials=yes
 
 [Install]
 WantedBy=sockets.target
