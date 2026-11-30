@@ -51,7 +51,7 @@ WALT_SERVER_SPEC_CONTENT = """\
 {
     # optional features implemented
     # -----------------------------
-    "features": [ "ptp", "nbfs-281026" ]
+    "features": [ "ptp", "nbfs-281026", "nbfs-251126" ]
 }
 """
 

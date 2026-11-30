@@ -270,11 +270,6 @@ def ensure_text_file_content(path, content):
     ensure_bin_file_content(path, content.encode())
 
 
-def ensure_file_mode(path, mode):
-    if path.stat().st_mode != mode:
-        path.chmod(mode)
-
-
 def add_image_repo(fullname):
     if fullname.startswith("walt/"):
         return "localhost/" + fullname

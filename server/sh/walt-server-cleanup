@@ -12,14 +12,11 @@ then
     echo > /etc/exports.d/walt.exports
     systemctl restart nfs-kernel-server
 fi
-# same for NBFSD if the service exists
-if systemctl cat nbfsd >/dev/null 2>&1
+# same for nbfsd (if it is not running, it has no mounts)
+if [ -e /var/lib/walt/services/nbfsd/exports ]
 then
-    if [ -e "/etc/nbfsd/exports.d/walt.exports" ]
-    then
-        echo > /etc/nbfsd/exports.d/walt.exports
-        systemctl restart nbfsd
-    fi
+    echo > /var/lib/walt/services/nbfsd/exports
+    systemctl try-restart walt-server-nbfsd.service
 fi
 
 # umount any remaining walt image
