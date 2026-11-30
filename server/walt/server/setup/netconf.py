@@ -391,6 +391,30 @@ def get_default_netconf():
     return get_virtual_only_netconf()
 
 
+def iter_lower_interfaces(intf):
+    # interfaces below a vlan interface, a bond, a bridge..., recursively
+    for lower_link in Path(f"/sys/class/net/{intf}").glob("lower_*"):
+        lower_intf = lower_link.name.removeprefix("lower_")
+        yield lower_intf
+        yield from iter_lower_interfaces(lower_intf)
+
+
+def get_proposed_netconf(wired_interfaces, gw_interfaces):
+    # first configuration of the network: the editor starts from this
+    # configuration. If a single wired interface is available, walt-net is
+    # pre-selected on it. Interfaces carrying a default gateway (e.g. eth0
+    # under vlan interface eth0.23) are never pre-selected, but the user
+    # can still select them in the editor (walt-net could use another vlan).
+    gw_lower_interfaces = set()
+    for gw_intf in gw_interfaces:
+        gw_lower_interfaces |= set(iter_lower_interfaces(gw_intf))
+    candidates = [intf for intf in wired_interfaces if intf not in gw_lower_interfaces]
+    netconf = get_virtual_only_netconf()
+    if len(candidates) == 1:
+        netconf["walt-net"]["raw-device"] = candidates[0]
+    return netconf
+
+
 def edit_netconf_interactive(netconf):
     # netconf probably comes from walt.server.conf['network'], ensure we will not
     # modify this configuration directly by performing a deep copy of the object
@@ -417,7 +441,8 @@ def edit_netconf_interactive(netconf):
     sys.stdout.flush()
     time.sleep(2)
     if netconf is None:
-        netconf = get_default_netconf()
+        # not configured yet
+        netconf = get_proposed_netconf(wired_interfaces, gw_interfaces)
     context = dict(
         initial_netconf=deepcopy(netconf),
         wired_interfaces=wired_interfaces,
