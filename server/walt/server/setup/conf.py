@@ -79,22 +79,18 @@ def get_current_conf():
         return None
 
 
-def edit_conf_tty_error():
+def edit_conf_tty_error(reason):
+    print(f"Sorry, {reason}, but STDOUT is not a terminal.")
     print(
-        "Sorry, cannot run server configuration editor because STDOUT is not a"
-        " terminal."
+        "Please run walt-server-setup again in a terminal, without redirecting"
+        " its output."
     )
     print("Exiting.")
     sys.exit(1)
 
 
 def edit_conf_keep():
-    conf = get_current_conf()
-    if conf is None:
-        print("WARNING: Failed to load current configuration at /etc/walt/server.conf!")
-        print("WARNING: Falling back to a default configuration.")
-    conf = edit_conf_add_defaults(conf)
-    return conf
+    return get_current_conf()
 
 
 def edit_conf_set_default():
@@ -106,10 +102,10 @@ def edit_conf_set_default():
     return conf
 
 
-def edit_conf_add_defaults(conf):
+def edit_conf_add_defaults(conf, network=True):
     if conf is None:
         conf = {}
-    if "network" not in conf:
+    if network and "network" not in conf:
         conf["network"] = get_default_netconf()
     if "registries" not in conf:
         conf["registries"] = get_default_regconf()
@@ -118,33 +114,48 @@ def edit_conf_add_defaults(conf):
     return conf
 
 
+def is_complete_conf(conf):
+    return (
+        conf is not None
+        and "network" in conf
+        and "registries" in conf
+        and len(conf.get("vpn", {})) > 0
+    )
+
+
 def edit_conf_interactive():
     conf = get_current_conf()
-    conf = edit_conf_add_defaults(conf)
-    conf["network"] = edit_netconf_interactive(conf["network"])
+    # if the network was not configured yet, the network editor proposes
+    # a configuration depending on the wired interfaces it detects;
+    # otherwise, it proposes the current one
+    conf = edit_conf_add_defaults(conf, network=False)
+    conf["network"] = edit_netconf_interactive(conf.get("network"))
     conf["registries"] = edit_regconf_interactive(conf["registries"])
     conf["vpn"] = edit_vpnconf_interactive(conf["vpn"])
     return conf
 
 
 def define_server_conf(mode, opt_edit_conf):
-    selector = (os.isatty(1), mode, opt_edit_conf)
-    edit_conf_mode = {
-        (True, "image-install", True): "interactive",
-        (True, "install", True): "interactive",
-        (True, "upgrade", True): "interactive",
-        (True, "image-install", False): "set_default",
-        (True, "install", False): "interactive",
-        (True, "upgrade", False): "keep",
-        (False, "image-install", True): "tty_error",
-        (False, "install", True): "tty_error",
-        (False, "upgrade", True): "tty_error",
-        (False, "image-install", False): "set_default",
-        (False, "install", False): "set_default",
-        (False, "upgrade", False): "keep",
-    }[selector]
-    func = globals().get(f"edit_conf_{edit_conf_mode}")
-    return func()
+    if mode == "image-install":
+        # the conf of a server image is defined when the image is deployed,
+        # unless --edit-conf is given
+        if not opt_edit_conf:
+            return edit_conf_set_default()
+        reason = "option --edit-conf requires the configuration editor"
+    elif mode == "install":
+        # a first install needs the user to validate the configuration
+        reason = "a first install requires the configuration editor"
+    elif opt_edit_conf:
+        reason = "option --edit-conf requires the configuration editor"
+    elif not is_complete_conf(get_current_conf()):
+        # e.g., the new version has one more item to configure
+        reason = "the server configuration is incomplete"
+    else:
+        # upgrade, with a complete configuration
+        return edit_conf_keep()
+    if not os.isatty(1):
+        edit_conf_tty_error(reason)
+    return edit_conf_interactive()
 
 
 def same_confs(c1, c2):
