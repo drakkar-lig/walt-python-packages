@@ -1,18 +1,16 @@
-import gzip
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from importlib.resources import files
+from importlib.resources import as_file, files
 from plumbum import cli
 from walt.common import systemd
 from walt.common.setup import WaltGenericSetup
 from walt.common.tools import verify_root_login_shell
 from walt.server.tools import (
     ensure_text_file_content,
-    ensure_bin_file_content,
-    ensure_file_mode,
 )
 from walt.server.setup.conf import (
     define_server_conf,
@@ -200,8 +198,20 @@ udp=y
 manage-gids=n
 """
 
-NBFSD_BIN_FILE = Path("/usr/sbin/nbfsd")
-NBFSD_BIN_FILE_MODE = 0o700
+# nbfsd and nbfsdctl come from the debian package nbfs-server, bundled
+# with walt-server. Its own units (nbfsd.socket, nbfsd.service) are not
+# enabled, WalT uses walt-server-nbfsd.socket and walt-server-nbfsd.service.
+NBFS_SERVER_DEB = "nbfs-server.deb"
+# Files of nbfsd: earlier WalT versions used the default locations, they
+# now are WalT-specific (see walt-server-nbfsd.service).
+NBFSD_OLD_EXPORTS_FILE = Path("/etc/nbfsd/exports.d/walt.exports")
+NBFSD_OLD_DB_DIR = Path("/var/lib/nbfsd")
+NBFSD_OLD_CACHE_DIR = Path("/var/cache/nbfsd")
+NBFSD_EXPORTS_FILE = Path("/var/lib/walt/services/nbfsd/exports")
+NBFSD_DB_DIR = Path("/var/lib/walt/services/nbfsd")
+NBFSD_CACHE_DIR = Path("/var/cache/walt/nbfsd")
+NBFSD_DB_FILE_NAME = "nbfsd-v4.db"
+NBFSD_COMP_CACHE_DIR_NAME = "compression-v4"
 
 
 class WalTServerSetup(WaltGenericSetup):
@@ -362,10 +372,51 @@ class WalTServerSetup(WaltGenericSetup):
                                  WALT_NFS_CONF)
 
     def install_nbfsd(self):
-        with gzip.open(self.package / "nbfsd.gz", 'rb') as f:
-            bin_content = f.read()
-        ensure_bin_file_content(NBFSD_BIN_FILE, bin_content)
-        ensure_file_mode(NBFSD_BIN_FILE, NBFSD_BIN_FILE_MODE)
+        with as_file(self.package / NBFS_SERVER_DEB) as deb:
+            version = subprocess.run(
+                ["dpkg-deb", "--field", str(deb), "Version"],
+                check=True, capture_output=True, text=True).stdout.strip()
+            installed = subprocess.run(
+                ["dpkg-query", "--show", "--showformat=${Version}",
+                 "nbfs-server"], capture_output=True, text=True).stdout
+            if installed == version:
+                return
+            # note: the running nbfsd is not restarted by the package
+            p = subprocess.run(
+                ["apt-get", "install", "--yes", "--allow-downgrades",
+                 str(deb.absolute())], capture_output=True, text=True)
+            if p.returncode != 0:
+                print(p.stdout + p.stderr)
+                raise Exception(f"Failed to install {NBFS_SERVER_DEB}.")
+        self.migrate_nbfsd_files()
+
+    def migrate_nbfsd_files(self):
+        # nbfsd is stopped (see stop_services). Keep what nbfsd learned:
+        # move its database, together with the compression cache it
+        # describes, unless the new location already has a database.
+        old_db = NBFSD_OLD_DB_DIR / NBFSD_DB_FILE_NAME
+        new_db = NBFSD_DB_DIR / NBFSD_DB_FILE_NAME
+        if old_db.exists() and not new_db.exists():
+            NBFSD_DB_DIR.mkdir(parents=True, exist_ok=True)
+            for suffix in ("", "-wal", "-shm"):
+                old_file = NBFSD_OLD_DB_DIR / (NBFSD_DB_FILE_NAME + suffix)
+                if old_file.exists():
+                    shutil.move(old_file, NBFSD_DB_DIR / old_file.name)
+            old_cache = NBFSD_OLD_CACHE_DIR / NBFSD_COMP_CACHE_DIR_NAME
+            new_cache = NBFSD_CACHE_DIR / NBFSD_COMP_CACHE_DIR_NAME
+            if old_cache.exists():
+                shutil.rmtree(new_cache, ignore_errors=True)
+                NBFSD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                shutil.move(old_cache, new_cache)
+        # the exports are generated again by walt-server, but nodes may
+        # boot before: keep them
+        if NBFSD_OLD_EXPORTS_FILE.exists():
+            if not NBFSD_EXPORTS_FILE.exists():
+                NBFSD_EXPORTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(NBFSD_OLD_EXPORTS_FILE, NBFSD_EXPORTS_FILE)
+            else:
+                NBFSD_OLD_EXPORTS_FILE.unlink()
+        (NBFSD_OLD_DB_DIR / "nbfsd.pid").unlink(missing_ok=True)
 
     def cleanup_old_walt_install(self):
         cleanup_old_walt_install()
