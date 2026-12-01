@@ -84,8 +84,18 @@ def wf_retag_default_image(wf, images, registry,
     wf.next()
 
 
-def wf_update_device_in_db(wf, devices, mac, model,
+def wf_update_device_in_db(wf, db, devices, logs, mac, model,
                            image_fullname, **env):
+    # the device may have been forgotten in the meantime (e.g., while
+    # its default image was downloaded): do not turn it into a node again,
+    # skip the registration steps (but not the next steps of a parent
+    # workflow, if any)
+    if db.select_unique("devices", mac=mac) is None:
+        logs.platform_log("devices",
+            line=f"Registration of {mac} cancelled: device was forgotten.")
+        wf.skip_to(wf_done_registering_mac)
+        wf.next()
+        return
     # turn the device into a node
     devices.add_or_update(mac=mac, type="node",
                           model=model, image=image_fullname)
