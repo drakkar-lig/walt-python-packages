@@ -44,6 +44,10 @@ class Workflow:
         self._steps = []
         self.next()  # end properly and call optional callbacks
 
+    def skip_to(self, step):
+        # drop the next steps until 'step', which will be the next one
+        self._steps = self._steps[self._steps.index(step):]
+
     def update_env(self, **env):
         self._env.update(**env)
 
