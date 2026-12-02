@@ -62,25 +62,28 @@ Here is a sample interactive session:
 < -- API submodule for WALT nodes --
 
   methods:
-  - self.create_vnode(self, node_name): Create a virtual node
-  - self.get_nodes(self, node_set='all-nodes'): Return nodes of the platform
+  - self.create_vnode(node_name): Create a virtual node
+  - self.get_nodes(node_set='all-nodes'): Return nodes of the platform
 >
 >>> nodes = api.nodes.get_nodes()
 >>> nodes
 < -- Set of WalT nodes (5 items) --
 
   methods:
-  - self.acquire(self, force=False): Get ownership of all nodes in this set
-  - self.boot(self, image, force=False): Boot the specified image on all nodes of this set
-  - self.filter(self, **kwargs): Return the subset of nodes matching the given attributes
-  - self.get(self, k, default=None): Return item specified or default value if missing
-  - self.get_logs(self, realtime=False, history=None, timeout=-1): Iterate over historical or realtime logs
-  - self.items(self): Iterate over key & value pairs this set contains
-  - self.keys(self): Iterate over keys this set contains
-  - self.reboot(self, force=False, hard_only=False): Reboot all nodes of this set
-  - self.release(self): Release ownership of all nodes in this set
-  - self.values(self): Iterate over values this set contains
-  - self.wait(self, timeout=-1): Wait until all nodes of this set are booted
+  - self.acquire(force=False): Get ownership of all nodes in this set
+  - self.boot(image, force=False):
+      Boot the specified image on all nodes of this set
+  - self.filter(**kwargs):
+      Return the subset of nodes matching the given attributes
+  - self.get(k, default=None): Return item specified or default value if missing
+  - self.get_logs(realtime=False, history=None, timeout=-1):
+      Iterate over historical or realtime logs
+  - self.items(): Iterate over key & value pairs this set contains
+  - self.keys(): Iterate over keys this set contains
+  - self.reboot(force=False, hard_only=False): Reboot all nodes of this set
+  - self.release(): Release ownership of all nodes in this set
+  - self.values(): Iterate over values this set contains
+  - self.wait(timeout=-1): Wait until all nodes of this set are booted
 
   sub-items:
   - self['rpi2b']: <node rpi2b>
@@ -89,8 +92,8 @@ Here is a sample interactive session:
   - self['rpibp']: <node rpibp>
   - self['vn10']: <virtual node vn10>
 
-  note: these sub-items are also accessible using self.<shortcut> for handy completion.
-        (use <obj>.<tab><tab> to list these shortcuts)
+  note: these sub-items are also accessible using self.<shortcut>,
+        for handy completion (use <obj>.<tab><tab> to list them).
 >
 >>> rpibp = nodes['rpibp']
 >>> rpibp
@@ -111,14 +114,23 @@ Here is a sample interactive session:
   - self.virtual: False
 
   methods:
-  - self.acquire(self, force=False): Get ownership of this node
-  - self.boot(self, image, force=False): Boot the specified WalT image
-  - self.forget(self, force=False): Forget this node
-  - self.get_logs(self, realtime=False, history=None, timeout=-1): Iterate over historical or realtime logs
-  - self.reboot(self, force=False, hard_only=False): Reboot this node
-  - self.release(self): Release ownership of this node
-  - self.rename(self, new_name, force=False): Rename this node
-  - self.wait(self, timeout=-1): Wait until node is booted
+  - self.acquire(force=False): Get ownership of this node
+  - self.boot(image, force=False): Boot the specified WalT image
+  - self.forget(force=False): Forget this node
+  - self.get_logs(realtime=False, history=None, timeout=-1):
+      Iterate over historical or realtime logs
+  - self.reboot(force=False, hard_only=False): Reboot this node
+  - self.release(): Release ownership of this node
+  - self.rename(new_name, force=False): Rename this node
+  - self.wait(timeout=-1): Wait until node is booted
+>
+>>>
+>>> rpibp.reboot
+< -- method reboot() of node rpibp --
+
+  self.reboot(force=False, hard_only=False)
+
+  Reboot this node
 >
 >>>
 >>> rpibp.config.mount_persist

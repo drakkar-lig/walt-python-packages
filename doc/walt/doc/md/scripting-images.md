@@ -9,9 +9,11 @@ Scripting features for image management are available at `walt.client.api.images
 < -- API submodule for WALT images --
 
   methods:
-  - self.build(self, image_name, dir_or_url, *, sub_dir='/', dockerfile_path=None, target_stage=None, with_node=None, force=False): Build an image using a Dockerfile
-  - self.clone(self, clonable_image_link, force=False, image_name=None): Clone a remote image into your working set
-  - self.get_images(self): Return images of your working set
+  - self.build(image_name, dir_or_url, *, sub_dir='/', dockerfile_path=None, target_stage=None, with_node=None, force=False):
+      Build an image using a Dockerfile
+  - self.clone(clonable_image_link, force=False, image_name=None):
+      Clone a remote image into your working set
+  - self.get_images(): Return images of your working set
 >
 >>>
 ```
@@ -63,8 +65,8 @@ OK
   - self.name: 'test-suite-image'
 
   methods:
-  - self.remove(self): Remove this image
-  - self.rename(self, new_name): Rename this image
+  - self.remove(): Remove this image
+  - self.rename(new_name): Rename this image
 >
 >>>
 ```
@@ -107,11 +109,12 @@ A few images (i.e., the default images of node models present on the platform) m
 < -- Set of WalT images (5 items) --
 
   methods:
-  - self.filter(self, **kwargs): Return the subset of images matching the given attributes
-  - self.get(self, k, default=None): Return item specified or default value if missing
-  - self.items(self): Iterate over key & value pairs this set contains
-  - self.keys(self): Iterate over keys this set contains
-  - self.values(self): Iterate over values this set contains
+  - self.filter(**kwargs):
+      Return the subset of images matching the given attributes
+  - self.get(k, default=None): Return item specified or default value if missing
+  - self.items(): Iterate over key & value pairs this set contains
+  - self.keys(): Iterate over keys this set contains
+  - self.values(): Iterate over values this set contains
 
   sub-items:
   - self['openwrt-nfs3']: <image openwrt-nfs3>
@@ -120,8 +123,8 @@ A few images (i.e., the default images of node models present on the platform) m
   - self['rpi64-debian']: <image rpi64-debian>
   - self['test-suite-image']: <image test-suite-image>
 
-  note: these sub-items are also accessible using self.<shortcut> for handy completion.
-        (use <obj>.<tab><tab> to list these shortcuts)
+  note: these sub-items are also accessible using self.<shortcut>,
+        for handy completion (use <obj>.<tab><tab> to list them).
 >
 >>> pc_image = images['pc-image']
 >>> pc_image
@@ -137,8 +140,8 @@ A few images (i.e., the default images of node models present on the platform) m
   - self.name: 'pc-image'
 
   methods:
-  - self.remove(self): Remove this image
-  - self.rename(self, new_name): Rename this image
+  - self.remove(): Remove this image
+  - self.rename(new_name): Rename this image
 >
 >>> pc_image.compatibility
 ('pc-x86-64',)
