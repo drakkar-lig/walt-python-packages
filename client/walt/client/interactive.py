@@ -94,8 +94,13 @@ def isatty():
 
 class PromptClient(object):
     def __init__(self, req_id, capture_output=False, get_exit_status=False,
-                 **params):
+                 tty_mode=None, forward_stdin=True, **params):
+        # tty_mode: None means auto-detect (i.e., True if stdin and stdout
+        # are both terminals)
+        # forward_stdin: if False, the command receives an empty input
+        # (useful when used from the python API).
         self.capture_output = capture_output
+        self.forward_stdin = forward_stdin
         self.exit_status_marker = None
         self.exit_status = None
         if get_exit_status:
@@ -107,7 +112,9 @@ class PromptClient(object):
             # ExitStatusFilter)
             self.exit_status_marker = b"\x00" + marker.encode("ascii")
         self.resize_handler_called = False
-        if isatty():
+        if tty_mode is None:
+            tty_mode = isatty()
+        if tty_mode:
             self.tty_mode = True
             # importing a module in the resize_handler() is dangerous
             # because two signals could be raised in a short interval,
@@ -130,8 +137,12 @@ class PromptClient(object):
         # wait for the READY message from the server
         self.sock_file.readline()
         write_pickle(params, self.sock_file)
-        # make stdin unbuffered
-        self.stdin_reader = unbuffered(stdin, "rb")
+        if self.forward_stdin:
+            # make stdin unbuffered
+            self.stdin_reader = unbuffered(stdin, "rb")
+        else:
+            # inform the server input is already ending
+            self.sock_file.shutdown(SHUT_WR)
 
     def resize_handler(self, signum, frame):
         self.resize_handler_called = True
@@ -171,8 +182,12 @@ class PromptClient(object):
         if self.exit_status_marker is not None:
             status_filter = ExitStatusFilter(out_buffer, self.exit_status_marker)
             out_buffer = status_filter
-        # we will wait on 2 file descriptors
-        fds = [stdin, self.sock_file]
+        # we will wait on 2 file descriptors (or just the socket if we
+        # do not forward stdin)
+        if self.forward_stdin:
+            fds = [stdin, self.sock_file]
+        else:
+            fds = [self.sock_file]
 
         # this is the main trick when trying to provide a virtual
         # terminal remotely: the client should set its own terminal
@@ -271,9 +286,12 @@ def run_image_shell_prompt(image_fullname, container_name):
 
 
 
-def run_node_cmd(node_ip, cmdargs, ssh_tty, capture_output):
+def run_node_cmd(node_ip, cmdargs, ssh_tty, capture_output,
+                 return_status_and_output=False, **client_kwargs):
     """Run a command on a node. Return its output if capture_output is True,
-       otherwise its exit status."""
+       otherwise its exit status. If return_status_and_output is True, return
+       a tuple (exit_status, output) instead (output is None if
+       capture_output is False)."""
     client = PromptClient(
         Requests.REQ_NODE_CMD,
         node_ip=node_ip,
@@ -281,13 +299,17 @@ def run_node_cmd(node_ip, cmdargs, ssh_tty, capture_output):
         ssh_tty=ssh_tty,
         capture_output=capture_output,
         get_exit_status=True,
+        **client_kwargs
     )
     output = client.run()
+    exit_status = client.exit_status
+    if exit_status is None:
+        exit_status = UNKNOWN_EXIT_STATUS
+    if return_status_and_output:
+        return exit_status, output
     if capture_output:
         return output
-    if client.exit_status is None:
-        return UNKNOWN_EXIT_STATUS
-    return client.exit_status
+    return exit_status
 
 
 def run_device_ping(device_ip):
