@@ -82,6 +82,8 @@ Here is a sample interactive session:
   - self.keys(): Iterate over keys this set contains
   - self.reboot(force=False, hard_only=False): Reboot all nodes of this set
   - self.release(): Release ownership of all nodes in this set
+  - self.run(cmd, check=True, force=False):
+      Run a command on all nodes of this set
   - self.values(): Iterate over values this set contains
   - self.wait(timeout=-1): Wait until all nodes of this set are booted
 
@@ -122,6 +124,7 @@ Here is a sample interactive session:
   - self.reboot(force=False, hard_only=False): Reboot this node
   - self.release(): Release ownership of this node
   - self.rename(new_name, force=False): Rename this node
+  - self.run(cmd, check=True, force=False): Run a command on this node
   - self.wait(timeout=-1): Wait until node is booted
 >
 >>>
@@ -186,8 +189,10 @@ Error: Changing the node configuration failed
 
 Module `walt.client.exceptions` also defines more specific exceptions, such as
 `NodeNotOwnedException` (when using a node owned by someone else without the
-`force` parameter), `NoSuchImageNameException`, or `TimeoutException` (when
-the `timeout` parameter of `<node>.wait()` or `api.logs.get_logs()` is reached).
+`force` parameter), `NoSuchImageNameException`, `TimeoutException` (when
+the `timeout` parameter of `<node>.wait()` or `api.logs.get_logs()` is reached),
+or `NodeCmdFailedException` (when a command run by `<node>.run()` fails; this is
+a subclass of `OperationFailedException`).
 
 So a script stops at the first failure, unless it catches these exceptions.
 
