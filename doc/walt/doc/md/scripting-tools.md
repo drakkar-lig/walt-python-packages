@@ -9,7 +9,7 @@
 < -- Misc API features --
 
   methods:
-  - self.get_server(self): Return an API object describing the server
+  - self.get_server(): Return an API object describing the server
 >
 >>>
 ```

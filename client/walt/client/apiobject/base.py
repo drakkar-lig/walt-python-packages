@@ -1,5 +1,7 @@
 ELLIPSIS = "\u2026"
 MAX_SHORT_DESC_LEVEL_1 = 30
+# max width of the lines describing methods in repr(<api-object>)
+MAX_METHOD_LINE_WIDTH = 80
 
 
 # iterate over "names" ensuring they are all different.
@@ -124,13 +126,28 @@ def get_attrs_desc(obj):
 
 
 def get_method_doc(obj, method):
+    import inspect
+
     doc = getattr(method, "__doc__", None)
     if doc is None:
         if hasattr(obj, "__dynamic_method_doc__"):
             doc = obj.__dynamic_method_doc__(method)
     if doc is None:
         doc = "<undocumented>"
-    return doc
+    return inspect.cleandoc(doc)
+
+
+def get_method_short_doc(obj, method):
+    # the first line of the docstring is a short description of the method
+    return get_method_doc(obj, method).splitlines()[0]
+
+
+def get_bound_signature(method):
+    # signature of the method, without parameter "self"
+    import inspect
+
+    sig = inspect.signature(method)
+    return sig.replace(parameters=tuple(sig.parameters.values())[1:])
 
 
 def get_methods_desc(obj, excluded_attrs):
@@ -144,21 +161,22 @@ def get_methods_desc(obj, excluded_attrs):
         if attr.startswith("_") or attr in excluded_attrs:
             continue
         val = getattr(obj, attr)
-        if inspect.ismethod(val):
+        if isinstance(val, APIBoundMethod) or inspect.ismethod(val):
             method_names.append(attr)
     res = ""
     if len(method_names) > 0:
         res += "\n  methods:\n"
         for method_name in sorted(method_names):
             method = getattr(obj.__class__, method_name)
-            res += (
-                "  - self."
-                + method.__name__
-                + str(inspect.signature(method))
-                + ": "
-                + get_method_doc(obj, method)
-                + "\n"
+            head = (
+                "  - self." + method.__name__ + str(get_bound_signature(method)) + ":"
             )
+            desc = get_method_short_doc(obj, method)
+            if len(head) + 1 + len(desc) > MAX_METHOD_LINE_WIDTH:
+                # move the description to the next line
+                res += head + "\n      " + desc + "\n"
+            else:
+                res += head + " " + desc + "\n"
     return res
 
 
@@ -184,12 +202,62 @@ def get_subitems_desc(obj):
   sub-items:
 {subitems_text}
 
-  note: these sub-items are also accessible using self.<shortcut> for handy completion.
-        (use <obj>.<tab><tab> to list these shortcuts)
+  note: these sub-items are also accessible using self.<shortcut>,
+        for handy completion (use <obj>.<tab><tab> to list them).
 """
 
 
+class APIBoundMethod:
+    """Method of an API object, bound to this object.
+       Compared to a regular bound method, it provides a detailed repr()."""
+
+    def __init__(self, obj, func):
+        self.__self__ = obj
+        self.__func__ = func
+        self.__name__ = func.__name__
+        self.__signature__ = get_bound_signature(func)
+
+    @property
+    def __doc__(self):
+        return get_method_doc(self.__self__, self.__func__)
+
+    def __call__(self, *args, **kwargs):
+        return self.__func__(self.__self__, *args, **kwargs)
+
+    def __repr__(self):
+        obj = self.__self__
+        with obj.__repr_context__():
+            obj_desc = obj.__dynamic_doc__
+        doc = "\n".join(f"  {line}".rstrip() for line in self.__doc__.splitlines())
+        return (
+            f"< -- method {self.__name__}() of {obj_desc} --\n\n"
+            f"  self.{self.__name__}{self.__signature__}\n\n"
+            f"{doc}\n>"
+        )
+
+
+class APIMethod:
+    """Descriptor wrapping public methods of API classes,
+       for producing APIBoundMethod objects."""
+
+    def __init__(self, func):
+        self.__func__ = func
+
+    def __get__(self, obj, objtype=None):
+        if obj is None:
+            return self.__func__  # access through the class
+        return APIBoundMethod(obj, self.__func__)
+
+
 class APIObjectBase:
+    def __init_subclass__(cls, **kwargs):
+        import inspect
+
+        super().__init_subclass__(**kwargs)
+        for name, val in tuple(vars(cls).items()):
+            if not name.startswith("_") and inspect.isfunction(val):
+                setattr(cls, name, APIMethod(val))
+
     def __init__(self):
         self.__context__ = None
 

@@ -9,7 +9,8 @@ Scripting features for logs management are available at `walt.client.api.logs`:
 < -- API submodule for WALT logs --
 
   methods:
-  - self.get_logs(self, realtime=False, history=None, issuers='my-nodes', timeout=-1): Iterate over historical or realtime logs
+  - self.get_logs(realtime=False, history=None, issuers='my-nodes', timeout=-1):
+      Iterate over historical or realtime logs
 >
 >>>
 ```
