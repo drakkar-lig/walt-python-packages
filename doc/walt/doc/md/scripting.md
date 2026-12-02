@@ -145,6 +145,12 @@ rpibp.config.mount_persist = True
 rpibp.reboot()
 ```
 
+Note: in the interactive shell, `<TAB>`-completion of object attributes only works on expressions
+made of names and attributes, such as `nodes.rpi2b.<TAB><TAB>`.
+Python never evaluates function calls when completing, so `api.nodes.get_nodes().rpi2b.<TAB><TAB>`
+lists nothing. This is why the session above first stores the result of `api.nodes.get_nodes()`
+in variable `nodes`.
+
 
 ## Error handling
 
