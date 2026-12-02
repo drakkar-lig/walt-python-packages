@@ -5,6 +5,7 @@ from walt.client.apiobject.base import (
     APIItemClassFactory,
     APIItemInfoCache,
     APIObjectBase,
+    APIObjectRegistry,
     APISetOfItemsClassFactory,
 )
 from walt.client.apiobject.config import APINodeConfig
@@ -21,6 +22,7 @@ from walt.client.exceptions import (
     NodeHasLogsException,
     NodeNotOwnedException,
     OpAppliesNodeOwnedException,
+    NodeCmdFailedException,
     OperationFailedException,
     ParameterNotAnImageException,
 )
@@ -58,6 +60,33 @@ class APINodeInfoCache(APIItemInfoCache):
 
 
 __info_cache__ = APINodeInfoCache()
+
+
+class APINodeCmdResult(APIObjectBase):
+    """Result of a command run on a node (see <node>.run())"""
+
+    def __init__(self, node, cmd, exit_status, output):
+        super().__init__()
+        self._info = dict(node=node, cmd=cmd, exit_status=exit_status, output=output)
+
+    def __get_remote_info__(self):
+        return self._info
+
+    @property
+    def __dynamic_doc__(self):
+        return f"result of command on {self._info['node'].name}"
+
+    def __repr__(self, level=0):
+        if level == 1:
+            return f"<exit status {self._info['exit_status']}>"
+        return super().__repr__(level)
+
+
+class APINodeCmdResults(dict):
+    """Results of a command run on a set of nodes, indexed by node name"""
+
+    def names(self):
+        return self.keys()
 
 
 class APINodeBase:
@@ -121,6 +150,35 @@ class Tools:
                                          hard_only=hard_only)
         if status != "OK":
             raise OperationFailedException("Rebooting the nodes failed")
+
+    @staticmethod
+    def run(nodes, cmd, force):
+        import shlex
+
+        from walt.client.interactive import run_node_cmd
+
+        if not isinstance(cmd, str):
+            cmd = shlex.join(cmd)
+        nodes = sorted(nodes, key=lambda n: n.name)
+        results = APINodeCmdResults()
+        if len(nodes) == 0:
+            return results
+        for n in nodes:
+            n._check_owned_or_force(force)
+        Tools.wait(nodes, -1)
+        # nodes are booted now, ensure we have up-to-date IPs
+        __info_cache__.refresh()
+        for n in nodes:
+            # note: unlike "walt node run", we never use a tty and we do
+            # not forward stdin (the command gets an empty input).
+            exit_status, output = run_node_cmd(
+                n.ip, (cmd,), False, True,
+                return_status_and_output=True,
+                tty_mode=False, forward_stdin=False,
+            )
+            output = output.decode("utf-8", errors="replace")
+            results[n.name] = APINodeCmdResult(n, cmd, exit_status, output)
+        return results
 
     @staticmethod
     def wait(nodes, timeout):
@@ -211,6 +269,30 @@ class APINodeFactory:
                 """Wait until node is booted"""
                 Tools.wait((self,), timeout)
 
+            def run(self, cmd, check=True, force=False):
+                """Run a command on this node
+
+                cmd: the command line (str), or a list of command arguments.
+                check: if True, raise NodeCmdFailedException if the exit status is not 0
+                  (the result is then available as attribute 'result' of the exception).
+                force: allow running the command on a node owned by someone else.
+
+                Like "walt node run", this method waits for the node to be booted.
+                Unlike "walt node run", the command never runs in a pseudo-terminal,
+                and gets an empty standard input.
+
+                Return a result object with attributes exit_status and output
+                (output of the command, with stdout and stderr merged).
+                """
+                result = Tools.run((self,), cmd, force)[self.name]
+                if check and result.exit_status != 0:
+                    raise NodeCmdFailedException(
+                        f"Command failed on node {self.name}"
+                        f" (exit status {result.exit_status})",
+                        result=result,
+                    )
+                return result
+
             def get_logs(self, realtime=False, history=None, timeout=-1):
                 """Iterate over historical or realtime logs"""
                 from walt.client.apiobject.logs import get_api_logs_submodule
@@ -299,6 +381,33 @@ class APISetOfNodesFactory:
             def wait(self, timeout=-1):
                 """Wait until all nodes of this set are booted"""
                 Tools.wait(self, timeout)
+
+            def run(self, cmd, check=True, force=False):
+                """Run a command on all nodes of this set
+
+                cmd: the command line (str), or a list of command arguments.
+                check: if True, raise NodeCmdFailedException if the exit status is not 0
+                  on one or more nodes (the set of results is then available as
+                  attribute 'results' of the exception).
+                force: allow running the command on a node owned by someone else.
+
+                Like "walt node run", this method waits for the nodes to be booted.
+                Unlike "walt node run", the command never runs in a pseudo-terminal,
+                and gets an empty standard input.
+
+                The command is run on each node, one after the other (if check is
+                True, the exception is raised after the command has run on all nodes).
+                Return the set of results, indexed by node name (see <node>.run()).
+                """
+                results = Tools.run(self, cmd, force)
+                results = APIObjectRegistry(results, "Results of command on nodes")
+                failed = sorted(n for n, res in results.items() if res.exit_status != 0)
+                if check and len(failed) > 0:
+                    raise NodeCmdFailedException(
+                        "Command failed on node(s) " + ", ".join(failed),
+                        results=results,
+                    )
+                return results
 
             def get_logs(self, realtime=False, history=None, timeout=-1):
                 """Iterate over historical or realtime logs"""

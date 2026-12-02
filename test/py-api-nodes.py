@@ -9,7 +9,7 @@ from includes.common import (
     test_suite_node,
 )
 from walt.client import api
-from walt.client.exceptions import OperationFailedException
+from walt.client.exceptions import NodeCmdFailedException, OperationFailedException
 
 
 def get_existing_vnode():
@@ -193,6 +193,79 @@ def test_api_node_set_acquire():
     from walt.client.config import conf
 
     assert node.owner == conf.walt.username
+
+
+@define_test("api node.run()")
+def test_api_node_run():
+    node = get_existing_vnode()
+    # string command: interpreted by the shell of the node;
+    # stdout and stderr are merged
+    res = node.run("echo out; echo err >&2")
+    assert res.exit_status == 0
+    assert res.output == "out\nerr\n"
+    # list of arguments: each argument is properly quoted
+    res = node.run(["echo", "a  b", "it's", "$HOME"])
+    assert res.exit_status == 0
+    assert res.output == "a  b it's $HOME\n"
+
+
+@define_test("api node.run() failure")
+def test_api_node_run_failure():
+    node = get_existing_vnode()
+    # check=True (default): an exception is raised
+    with expect_exception(NodeCmdFailedException) as exc_info:
+        node.run("echo failing; exit 3")
+    assert exc_info.exc.result.exit_status == 3
+    assert exc_info.exc.result.output == "failing\n"
+    # check=False: the exit status is returned
+    res = node.run("echo failing; exit 3", check=False)
+    assert res.exit_status == 3
+    assert res.output == "failing\n"
+
+
+@define_test("api node.run() without tty and stdin")
+def test_api_node_run_no_tty_no_stdin():
+    node = get_existing_vnode()
+    # the command should not run on a tty, and its stdin should be empty
+    # (otherwise "cat" would wait for input)
+    res = node.run("tty; cat; echo done", check=False)
+    assert res.output == "not a tty\ndone\n"
+
+
+@define_test("api node_set.run()")
+def test_api_node_set_run():
+    node = get_existing_vnode()
+    nodes = api.nodes.get_nodes(node.name)
+    results = nodes.run("hostname")
+    assert tuple(results.keys()) == (node.name,)
+    assert results[node.name].exit_status == 0
+    assert results[node.name].output.strip() == node.name
+    assert "<exit status 0>" in repr(results)
+    # empty set
+    assert len(nodes.filter(name="__missing__node").run("true")) == 0
+
+
+@define_test("api node_set.run() failure")
+def test_api_node_set_run_failure():
+    node = get_existing_vnode()
+    nodes = api.nodes.get_nodes(node.name)
+    with expect_exception(NodeCmdFailedException) as exc_info:
+        nodes.run("exit 2")
+    assert exc_info.exc.results[node.name].exit_status == 2
+    results = nodes.run("exit 2", check=False)
+    assert results[node.name].exit_status == 2
+
+
+@define_test("api repr(node.run) and repr(<result>)")
+def test_api_node_run_repr():
+    node = get_existing_vnode()
+    # short description in repr(node), full docstring in repr(node.run)
+    assert "self.run(cmd, check=True, force=False):" in repr(node)
+    assert "exit_status" not in repr(node)
+    assert "exit_status" in repr(node.run)
+    res = node.run("true")
+    assert "self.exit_status: 0" in repr(res)
+    assert "self.output: ''" in repr(res)
 
 
 @define_test("api node.config failure")

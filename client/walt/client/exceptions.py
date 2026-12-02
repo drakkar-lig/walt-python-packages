@@ -61,3 +61,15 @@ class OperationFailedException(Exception):
        The reason is usually printed on stderr just before."""
 
     pass
+
+
+class NodeCmdFailedException(OperationFailedException):
+    """Raised by <node>.run() and <set-of-nodes>.run() when the command
+       returns a non-zero exit status (unless parameter check is False).
+       Attribute `result` (for <node>.run()) or `results` (for
+       <set-of-nodes>.run()) gives access to the command result(s)."""
+
+    def __init__(self, msg, result=None, results=None):
+        super().__init__(msg)
+        self.result = result
+        self.results = results

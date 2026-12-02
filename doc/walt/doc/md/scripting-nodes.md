@@ -49,6 +49,7 @@ Use `walt node boot vn23 <other-image>` if needed.
   - self.release(): Release ownership of this node
   - self.remove(force=False): Remove this virtual node
   - self.rename(new_name, force=False): Rename this virtual node
+  - self.run(cmd, check=True, force=False): Run a command on this node
   - self.wait(timeout=-1): Wait until node is booted
 >
 >>>
@@ -86,6 +87,8 @@ Use api method `api.nodes.get_nodes()`:
   - self.keys(): Iterate over keys this set contains
   - self.reboot(force=False, hard_only=False): Reboot all nodes of this set
   - self.release(): Release ownership of all nodes in this set
+  - self.run(cmd, check=True, force=False):
+      Run a command on all nodes of this set
   - self.values(): Iterate over values this set contains
   - self.wait(timeout=-1): Wait until all nodes of this set are booted
 
@@ -104,7 +107,7 @@ Use api method `api.nodes.get_nodes()`:
 Some API functions such as `api.nodes.get_nodes()` return a set of nodes.
 Sets of nodes provide the following features:
 * nodes in the set can be accessed by using their name (e.g. `nodes['rpibp']`);
-* they provide group operations for all nodes of the set, such as `reboot()`, `wait()`, `get_logs()` functions;
+* they provide group operations for all nodes of the set, such as `reboot()`, `wait()`, `get_logs()`, `run()` functions;
 * they provide a `filter()` method allowing to select nodes having given attribute values (e.g. `nodes.filter(virtual=True, booted=True)`), and returning a new set of nodes;
 * they provide the self-description features of API objects.
 
@@ -146,6 +149,8 @@ One can also group individual nodes into a set by using binary-or operators:
   - self.keys(): Iterate over keys this set contains
   - self.reboot(force=False, hard_only=False): Reboot all nodes of this set
   - self.release(): Release ownership of all nodes in this set
+  - self.run(cmd, check=True, force=False):
+      Run a command on all nodes of this set
   - self.values(): Iterate over values this set contains
   - self.wait(timeout=-1): Wait until all nodes of this set are booted
 
@@ -193,6 +198,7 @@ Interacting with a given node is pretty obvious, as shown in this interactive se
   - self.reboot(force=False, hard_only=False): Reboot this node
   - self.release(): Release ownership of this node
   - self.rename(new_name, force=False): Rename this node
+  - self.run(cmd, check=True, force=False): Run a command on this node
   - self.wait(timeout=-1): Wait until node is booted
 >
 >>> rpibp.reboot()
@@ -242,6 +248,86 @@ Node vn23: rebooted ok.
 See [`walt help show scripting-images`](scripting-images.md) for more info about image objects.
 
 Alternatively, method `<set-of-nodes>.boot()` can also be used to boot an image on several nodes at once.
+
+
+## Running commands on nodes
+
+Method `<node>.run(cmd)` runs a command on a node, similarly to `walt node run`.
+`cmd` may be a string (interpreted by the shell of the node) or a list of arguments.
+The method waits for the node to be booted, runs the command, and returns a result object
+with attributes `exit_status` and `output` (standard output and standard error of the command
+are merged).
+
+Unlike `walt node run`, the command never runs in a pseudo-terminal.
+
+```
+>>> res = rpibp.run("uname -m")
+>>> res
+< -- result of command on rpibp --
+
+  read-only attributes:
+  - self.cmd: 'uname -m'
+  - self.exit_status: 0
+  - self.node: <node rpibp>
+  - self.output: 'armv6l\n'
+>
+>>> res = rpibp.run(["cat", "/etc/hostname"])
+>>> res.output
+'rpibp\n'
+>>>
+```
+
+With `check=True` (the default value), or if the `check` parameter is not specified,
+a command that returns a non-zero exit code will raise a `NodeCmdFailedException`
+exception.
+The command result is then available as attribute `result` of the exception.
+Use `check=False` to prevent this.
+
+```
+>>> from walt.client.exceptions import NodeCmdFailedException
+>>> try:
+...     rpibp.run("ls /missing")
+... except NodeCmdFailedException as e:
+...     print(e)
+...     print(e.result.output)
+...
+Command failed on node rpibp (exit status 2)
+ls: cannot access '/missing': No such file or directory
+
+>>> rpibp.run("ls /missing", check=False).exit_status
+2
+>>>
+```
+
+Method `<set-of-nodes>.run(cmd)` runs the command on each node of the set (one after the other)
+and returns the set of results, indexed by node name:
+
+```
+>>> results = nodes.run("hostname")
+>>> results
+< -- Results of command on nodes (2 items) --
+
+  methods:
+  - self.get(k, default=None): Return item specified or default value if missing
+  - self.items(): Iterate over key & value pairs this set contains
+  - self.keys(): Iterate over keys this set contains
+  - self.values(): Iterate over values this set contains
+
+  sub-items:
+  - self['rpi2b']: <exit status 0>
+  - self['rpibp']: <exit status 0>
+
+  note: these sub-items are also accessible using self.<shortcut>,
+        for handy completion (use <obj>.<tab><tab> to list them).
+>
+>>> results.rpibp.output
+'rpibp\n'
+>>>
+```
+
+With `check=True` (the default), if the command fails on one or more nodes,
+exception `NodeCmdFailedException` is raised after the command has run on all nodes,
+and the set of results is available as attribute `results` of the exception.
 
 
 ## Working with logs

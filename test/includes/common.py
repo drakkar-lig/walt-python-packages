@@ -67,9 +67,15 @@ def define_test(s):
 
 @contextmanager
 def expect_exception(exc_cls):
+    # the caller may use "with expect_exception(...) as exc_info:"
+    # and then inspect the exception in exc_info.exc
+    from types import SimpleNamespace
+
+    exc_info = SimpleNamespace(exc=None)
     try:
-        yield
-    except exc_cls:
+        yield exc_info
+    except exc_cls as e:
+        exc_info.exc = e
         return
     raise Exception(f"{exc_cls.__name__} was not raised")
 
