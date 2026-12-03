@@ -2,11 +2,9 @@
 import bottle
 import gevent
 import json
-import requests
 import shlex
 import socket
 import walt
-import warnings
 
 from bottle import template
 from gevent.fileobject import FileObject
@@ -25,6 +23,8 @@ from walt.common.unix import Requests as UnixRequests
 from walt.common.unix import bind_to_random_sockname
 from walt.server.const import UNIX_SERVER_SOCK_PATH
 from walt.server.const import HTTP_BOOT_SERVER_PUB_KEY
+from walt.server.services.httpd.links import LinkError, resolve_link
+from walt.server.services.httpd.links import server_host_from_header
 from walt.server.tools import np_recarray_to_tuple_of_dicts
 from walt.server.tools import convert_query_param_value, get_walt_subnet
 from walt.server.tools import ttl_cache, get_server_ip, notify_systemd
@@ -68,25 +68,6 @@ def _links_page():
     return template("links", links_info=pp_links)
 
 
-def _detect_https(host, port, dev_name, dev_port):
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore',
-              requests.urllib3.exceptions.InsecureRequestWarning)
-        try:
-            if requests.get(f'https://{host}:{port}', verify=False):
-                return True  # https selected
-        except Exception:
-            pass
-        try:
-            if requests.get(f'http://{host}:{port}'):
-                return False  # http selected
-        except requests.exceptions.ConnectionError:
-            raise bottle.HTTPError(500,
-                f"{dev_name} seems down or not responding "
-                f"on port {dev_port}.")
-    return False
-
-
 def _serve_link(dev_name, dev_port):
     with ServerAPILink("localhost", "SSAPI") as server:
         links = server.get_web_links_info()
@@ -94,16 +75,12 @@ def _serve_link(dev_name, dev_port):
     if dev_info is None:
         return bottle.HTTPError(404, "No such device.")
     dev_type, dev_links = dev_info
-    link_info = dev_links.get(dev_port)
-    if link_info is None:
-        return bottle.HTTPError(404, "This port is not exposed.")
-    server_port, _ = link_info
-    if _detect_https('127.0.0.1', server_port, dev_name, dev_port):
-        proto = 'https'
-    else:
-        proto = 'http'
-    this_server = bottle.request.get_header("Host").split(":")[0]
-    bottle.redirect(f'{proto}://{this_server}:{server_port}')
+    server_host = server_host_from_header(bottle.request.get_header("Host"))
+    try:
+        url = resolve_link(dev_name, dev_port, dev_links, server_host)
+    except LinkError as e:
+        return bottle.HTTPError(e.status, e.message)
+    bottle.redirect(url)
 
 
 def serve_node_boot_file(path, node_ip):
