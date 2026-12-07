@@ -54,7 +54,7 @@ setup_info = {
         "snimpy==1.1.2",
         "termaid==0.9.0",
         "trackexec==0.1",
-        "ttypage==0.1.1",
+        "ttypage==0.1.2",
         "typing-extensions==4.16.0",
         "urllib3==2.8.0",
         "walt-client==11.0",
