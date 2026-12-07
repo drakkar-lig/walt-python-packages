@@ -20,8 +20,6 @@ python packages on pypi.org:
 | walt-node       | node       | node/walt/node             | walt.node       |
 | walt-server     | server     | server/walt/server         | walt.server     |
 | walt-virtual    | virtual    | virtual/walt/virtual       | walt.virtual    |
-| ttypage         | ttypage    | ttypage/ttypage            | ttypage         |
-| trackexec       | trackexec  | trackexec/trackexec        | trackexec       |
 
 You can find walt-server package at https://pypi.org/project/walt-server for instance
 (this is the same for others).
@@ -40,12 +38,17 @@ package called `walt`. This is called a "namespace package".
 There are several ways to handle namespace packages, as can be seen [in the doc](https://packaging.python.org/en/latest/guides/packaging-namespace-packages/).
 Currently the code is using the `pkgutil` method described there.
 
-Packages `ttypage` and `trackexec` are exceptions: `ttypage` is a standalone
-terminal pager (used by `walt help show` and by the trackexec replay tool), and
-`trackexec` records, replays and analyses execution traces (see
-[`walt help show trackexec`](trackexec.md)). They do not depend on any walt package
-and may be used by other projects. So they are not part of the `walt` namespace
-package.
+WalT also relies on two python packages developed by the WalT team in their own
+repositories, because they may be used by other projects:
+* `ttypage` (https://github.com/drakkar-lig/ttypage): a terminal pager, used by
+  `walt help show` and by the trackexec replay tool;
+* `trackexec` (https://github.com/drakkar-lig/trackexec): records, replays and
+  analyses execution traces (see [`walt help show trackexec`](trackexec.md)).
+
+They are installed from PyPI, like other dependencies. For modifying them along
+with walt code, clone their repository and install it in editable mode in the
+virtual environment of walt (e.g., `.venv/bin/pip install -e ../ttypage`).
+Running `make install` again reinstalls the version from PyPI.
 
 Note that `walt.client` is also a namespace package, which allows to manage optional
 client plugins. `walt-client-g5k` is the only such plugin at the moment (extension
@@ -107,11 +110,10 @@ Dependencies between walt packages are simple: for instance, `walt-client` versi
 `8.0` has a dependency on `walt-common==8.0` and `walt-doc==8.0`.
 We do not support dependencies between walt packages of different versions.
 
-Packages `ttypage` and `trackexec` have their own version number (e.g.,
-`TTYPAGE_VERSION` in `dev/metadata.py`), and walt packages depend on a range of
-compatible versions (e.g., `TTYPAGE_VERSION_RANGE`). They are not uploaded to PyPI
-by `make upload`: when one of them changes, its version number must be updated,
-and it must be uploaded before the walt packages depending on it.
+Walt packages depend on a range of compatible versions of `ttypage` and
+`trackexec` (e.g., `TTYPAGE_VERSION_RANGE` in `dev/metadata.py`). When walt code
+needs a new feature of one of them, a new version must be released from its own
+repository first, and this range must be updated.
 
 The main reasons for generating `setup.py` files and `server/requirements.txt`
 dynamically are:

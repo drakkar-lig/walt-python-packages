@@ -16,14 +16,10 @@
 #   so we must upload them all at once.
 
 ALL_PACKAGES=common virtual server node client client-g5k
-# ttypage and trackexec are not walt-* packages: they have their own
-# version number (see dev/metadata.py), so they are not uploaded by
-# `make upload`.
-INDEPENDENT_PACKAGES=ttypage trackexec
 # common must be installed 1st (needed by others), then virtual
-INSTALLABLE_PACKAGES_ON_SERVER=common ttypage trackexec virtual doc client server
-INSTALLABLE_PACKAGES_ON_CLIENT=common ttypage doc client
-INSTALLABLE_PACKAGES_ON_CLIENT_G5K=common ttypage client doc client-g5k
+INSTALLABLE_PACKAGES_ON_SERVER=common virtual doc client server
+INSTALLABLE_PACKAGES_ON_CLIENT=common doc client
+INSTALLABLE_PACKAGES_ON_CLIENT_G5K=common client doc client-g5k
 GNUMAKEFLAGS=--no-print-directory
 
 upper=$(shell echo '$1' | tr '[:lower:]-' '[:upper:]_')
@@ -41,13 +37,10 @@ install: server.install
 	@[ "$*" = "server" ] && $(ROOT_DIR)/.venv/bin/walt-server-setup || true
 
 doc.install:
-	@$(MAKE) PACKAGES="ttypage doc" install-packages
-
-$(INDEPENDENT_PACKAGES:%=%.install): %.install:
-	@$(MAKE) PACKAGES="$*" install-packages
+	@$(MAKE) PACKAGES="doc" install-packages
 
 uninstall:
-	@$(MAKE) PACKAGES="$(ALL_PACKAGES) $(INDEPENDENT_PACKAGES)" uninstall-packages
+	@$(MAKE) PACKAGES="$(ALL_PACKAGES)" uninstall-packages
 
 # parallel make -j steps could fail if trying to uninstall several
 # namespace packages in parallel: so uninstall steps should be sequential.
@@ -78,10 +71,6 @@ compile-doc:
 %.build:
 	@$(MAKE) PACKAGES="$*" build-packages
 
-$(INDEPENDENT_PACKAGES:%=%/setup.py): %/setup.py: dev/metadata.py dev/setup-updater.py
-	@echo updating $*/setup.py
-	@dev/setup-updater.py $*
-
 %/setup.py: common/walt/common/version.py dev/metadata.py dev/setup-updater.py
 	@echo updating $*/setup.py
 	@dev/setup-updater.py "walt-$*"
@@ -95,9 +84,6 @@ quick-venv-update:
 
 clean:
 	find . -name \*.pyc -delete
-
-$(INDEPENDENT_PACKAGES:%=%.uninstall): %.uninstall:
-	@$(PIP) show $* >/dev/null 2>&1 && $(PIP) uninstall -q -y $* || true
 
 %.uninstall:
 	@$(PIP) show walt-$* >/dev/null 2>&1 && $(PIP) uninstall -q -y walt-$* || true
