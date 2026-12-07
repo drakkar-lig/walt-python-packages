@@ -57,6 +57,8 @@ features, handling faster kexec-based reboots, etc.
 We have dedicated documentation pages for the following components:
 * `walt-client`: see [`walt help show dev-client`](dev-client.md)
 * `walt-server`: see [`walt help show dev-server`](dev-server.md)
+* `walt-init` (node-side boot scripts provided by `walt-server`): see
+  [`walt help show dev-walt-init`](dev-walt-init.md)
 
 If you need documentation about another component, please email us:
 `walt-contact at univ-grenoble-alpes.fr`

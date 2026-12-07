@@ -8,6 +8,9 @@ As a reminder, this code is in subdirectory `server` of repository
 See [`walt help show dev-walt-python-packages`](dev-walt-python-packages.md) for information
 regarding the whole repository.
 
+The server also provides the shell scripts which run on nodes at boot time
+(`walt-init`). See [`walt help show dev-walt-init`](dev-walt-init.md).
+
 
 ## Systemd services
 

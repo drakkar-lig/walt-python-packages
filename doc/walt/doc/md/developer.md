@@ -65,6 +65,9 @@ The WalT project relies on various code repositories:
   on PyPI are built from this repository. For helping developers understand the code
   structure and various important topics, this repository has its own documentation
   pages. See [`walt help show dev-walt-python-packages`](dev-walt-python-packages.md).
+  This repository also contains `walt-init`, the boot scripts that the server installs
+  on OS images to provide the features common to all WalT nodes. See
+  [`walt help show dev-walt-init`](dev-walt-init.md).
 * https://github.com/drakkar-lig/walt-images: a repository building various WalT OS
   images to be booted by WalT nodes, including the default image of each WalT node
   model we support.
