@@ -81,20 +81,27 @@ If you need documentation about another component, please email us:
 Most often used:
 
 * `make install` or `make -j install`: build and install everything needed on the
-  server, i.e., all pip packages except `walt-client-g5k` and `walt-node`. Option `-j`
-  runs a parallel build.
+  server, i.e., all pip packages except `walt-client-g5k` and `walt-node`, then run
+  `walt-server-setup`. Option `-j` runs a parallel build. The packages are installed
+  in a new virtual environment `.venvs/<date-time>`, and `.venv` is then replaced
+  with a symlink to it: the running walt services are not disturbed until
+  `walt-server-setup` restarts them, and the previous virtual environment is
+  removed at the end. Since these packages depend on each other with exact
+  versions, they are always installed together.
 * `make quick-venv-update`: very lightweight version of `make install`, which just
   copies to the virtual environment directory the files git reports as modified in
   the working directory.
-* `make doc.install`: compile markdown docs into html, update virtual env (hitting the
-  refresh button of your browser pointing at `http://<walt-server>/doc` should then
-  be enough to reflect modifications).
+* `make quick-doc-update`: compile markdown docs into html, and copy them to the
+  virtual environment (hitting the refresh button of your browser pointing at
+  `http://<walt-server>/doc` should then be enough to reflect modifications).
 * `make test`: run the test suite.
 
 Little used:
 
 * `make <subdir>.build`: build a specific pip package. For instance: `make node.build`.
-  Built files are generated at `<subdir>/dist/`.
+  Built files are generated at `<subdir>/dist/`. On a client-only machine, build
+  the client packages this way (e.g., `make common.build doc.build client.build`)
+  and install them with `pip` in a virtual environment.
 * `make upload`: upload packages to the PyPI when a new walt version is published.
 * `make freeze-deps` & `make unfreeze-deps`: see management of dependencies below.
 
@@ -259,7 +266,7 @@ Notes and requirements to follow when adding new tests:
 Documentation is written in `doc/walt/doc/md/<topic>.md` markdown files.
 The left column on `http://<walt-server>/doc` is generated from file
 `doc/walt/doc/sphinx/index_rst_tables`. It is mandatory to have all markdown files
-referenced in this `index_rst_tables` file. If not, `make doc.install` (and, by
+referenced in this `index_rst_tables` file. If not, `make quick-doc-update` (and, by
 extension, `make install`) fails.
 
 The file must start with a short level-1 header (i.e. prefixed with 1 hashtag),
@@ -279,7 +286,7 @@ in html docs (e.g., on `http://<walt-server>/doc`), or when viewing source markd
 directly on github.com, and when using the command line viewer
 (`walt help show <topic>`).
 
-You can test your modifications by typing `make doc.install` and then viewing
+You can test your modifications by typing `make quick-doc-update` and then viewing
 `http://<walt-server>/doc` on your browser, or typing `walt help show <topic>`.
 
 

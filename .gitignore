@@ -8,3 +8,4 @@ doc/walt/doc/sphinx/*.rst
 doc/walt/doc/sphinx/_build
 doc/walt/doc/html/
 .venv
+.venvs
