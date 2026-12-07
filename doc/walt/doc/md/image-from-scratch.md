@@ -97,7 +97,7 @@ The following commands should also be provided in the image (either through `bus
 
 The ssh server configuration should allow root access when using public key authentication.
 
-When deploying your image, the WalT server will automatically insert its own public key in file `/root/.ssh/authorized_keys`. This allows the WalT server to offer shell sessions and file transfers to or from the node.
+When deploying your image, the WalT server will automatically insert its own public keys in file `/root/.ssh/authorized_keys`, and replace the SSH host keys of the image with its own (an ECDSA and an RSA key, for openssh and for dropbear). This allows the WalT server to offer shell sessions and file transfers to or from the node.
 
 In the case of openssh, `PermitRootLogin without-password` in `/etc/ssh/sshd_config` should be enough.
 

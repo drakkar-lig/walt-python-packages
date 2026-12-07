@@ -11,11 +11,11 @@ from walt.common.tools import get_persistent_random_mac
 from walt.common.tcp import Requests
 from walt.server.const import (
         SSH_NODE_COMMAND,
-        NODE_SSH_ECDSA_HOST_KEY_PUB_PATH,
         WALT_INTF,
 )
 from walt.server.popen import BetterPopen
 from walt.server.processes.main.filesystem import FilesystemsCache
+from walt.server.sshkeys import get_node_known_hosts
 from walt.server.processes.main.nodes.expose import ExposeManager
 from walt.server.processes.main.nodes.powersave import PowersaveManager
 from walt.server.processes.main.nodes.reboot import reboot_nodes
@@ -130,9 +130,7 @@ class NodesManager(object):
     def prepare(self):
         known_hosts_nodes = Path("/var/lib/walt/ssh/known_hosts.nodes")
         known_hosts_nodes.parent.mkdir(parents=True, exist_ok=True)
-        pub_key = NODE_SSH_ECDSA_HOST_KEY_PUB_PATH.read_text()
-        alg, key = pub_key.split()[:2]
-        known_hosts_nodes.write_text(f"walt.node {alg} {key}")
+        known_hosts_nodes.write_text(get_node_known_hosts())
         self.status_manager.prepare()
 
     def restore(self):

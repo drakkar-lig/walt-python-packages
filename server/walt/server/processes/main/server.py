@@ -14,9 +14,8 @@ from walt.common.tools import do, format_image_fullname, parse_image_fullname
 from walt.common.version import __version__
 from walt.server import conf
 from walt.server.popen import BetterPopen
+from walt.server.sshkeys import prepare_ssh_keys
 from walt.server.const import (
-    NODE_SSH_ECDSA_HOST_KEY_PATH,
-    NODE_DROPBEAR_ECDSA_HOST_KEY_PATH,
     HTTP_BOOT_SERVER_PRIV_KEY,
     HTTP_BOOT_SERVER_PUB_KEY,
 )
@@ -74,23 +73,8 @@ class Server(object):
         self.poe = PoEManager(server=self)
 
     def prepare_keys(self):
-        # Note: although they are stored in a different format,
-        # dropbear and sshd host keys must be the same, because
-        # a node may be booted first with an OS image equipped
-        # with openssh (e.g., a debian image) and later be rebooted
-        # with an OS image equipped with dropbear (e.g. openwrt).
-        # So we generate the openssh key with ssh-keygen and then
-        # convert it with dropbearconvert.
-        if not NODE_SSH_ECDSA_HOST_KEY_PATH.exists():
-            NODE_SSH_ECDSA_HOST_KEY_PATH.parent.mkdir(
-                    parents=True, exist_ok=True)
-            # note: this also generates the .pub file
-            do(f"ssh-keygen -t ecdsa -N '' -f {NODE_SSH_ECDSA_HOST_KEY_PATH}")
-        if not NODE_DROPBEAR_ECDSA_HOST_KEY_PATH.exists():
-            NODE_DROPBEAR_ECDSA_HOST_KEY_PATH.parent.mkdir(
-                    parents=True, exist_ok=True)
-            do("dropbearconvert openssh dropbear "
-              f"{NODE_SSH_ECDSA_HOST_KEY_PATH} {NODE_DROPBEAR_ECDSA_HOST_KEY_PATH}")
+        # ssh keys of the server and host keys of the nodes
+        prepare_ssh_keys()
         # We also need to generate http-boot keys if not done yet
         if not HTTP_BOOT_SERVER_PRIV_KEY.exists():
             HTTP_BOOT_SERVER_PRIV_KEY.parent.mkdir(parents=True, exist_ok=True)
