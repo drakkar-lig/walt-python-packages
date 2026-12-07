@@ -55,15 +55,21 @@
 
 These commands act on the walt server of the machine, i.e. on a live platform.
 
-- `make install` builds all packages (including the doc), installs them in the
-  virtual environment `.venv` of the repository, and then runs
-  `walt-server-setup`, which reconfigures and restarts the walt server (and
-  thus its virtual nodes). It is a full reinstall, not a mandatory build step:
-  only use it when needed.
+- `make install` builds all packages (including the doc), installs them in a
+  new virtual environment `.venvs/<date-time>`, makes the symlink `.venv`
+  point to it, and then runs `walt-server-setup`, which reconfigures and
+  restarts the walt server (and thus its virtual nodes); the previous
+  virtual environment is removed at the end (see `dev/venv-install.sh`).
+  It is a full reinstall, not a mandatory build step: only use it when
+  needed. Python tools installed by hand in `.venv` are not kept.
 - To test a code change quickly, prefer `make quick-venv-update` (copies the
   modified files into `.venv`), followed by `systemctl restart walt-server`
   for server code.
-- To check documentation changes only, `make compile-doc` is enough.
+- To check documentation changes only, `make compile-doc` is enough;
+  `make quick-doc-update` also copies the result to `.venv` (served at
+  `http://<server>/doc`).
+- There is no partial install (e.g. of the client or the doc only): the
+  walt packages depend on each other with exact versions.
 - Never run `make install` or `walt-server-setup` from a git worktree: they
   would install a separate `.venv` and repoint the `/usr/local/bin/walt-*`
   links into the worktree. To test the code of a worktree on the server:

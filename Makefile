@@ -1,7 +1,8 @@
 
-# ** installing the code on the local machine:
+# ** installing the code on the local machine (a walt server):
 # $ make 					# or make install
-# $ make client.install		# install the client only (and common, its dependency)
+# $ make quick-venv-update	# copy the files modified in git to .venv
+# $ make quick-doc-update		# compile the doc and copy it to .venv
 
 # ** uploading the code to pypi (python package index) or pypitest
 # $ make upload				# upload all packages
@@ -16,13 +17,12 @@
 #   so we must upload them all at once.
 
 ALL_PACKAGES=common virtual server node client client-g5k
-# common must be installed 1st (needed by others), then virtual
-INSTALLABLE_PACKAGES_ON_SERVER=common virtual doc client server
-INSTALLABLE_PACKAGES_ON_CLIENT=common doc client
-INSTALLABLE_PACKAGES_ON_CLIENT_G5K=common client doc client-g5k
+# the packages installed by "make install"; they depend on each other with
+# exact versions (including the git hash), so they are always installed
+# together (no partial install).
+INSTALLABLE_PACKAGES=common virtual doc client server
 GNUMAKEFLAGS=--no-print-directory
 
-upper=$(shell echo '$1' | tr '[:lower:]-' '[:upper:]_')
 ROOT_DIR:=$(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))
 PYTHON:=$(ROOT_DIR)/dev/python.sh
 PIP=$(PYTHON) -m pip
@@ -30,14 +30,15 @@ BUILD=$(PYTHON) -m build
 
 # ------
 
-install: server.install
-
-%.install:
-	@$(MAKE) PACKAGES="$(INSTALLABLE_PACKAGES_ON_$(call upper,$*))" install-packages
-	@[ "$*" = "server" ] && $(ROOT_DIR)/.venv/bin/walt-server-setup || true
-
-doc.install:
-	@$(MAKE) PACKAGES="doc" install-packages
+# build the packages, install them in a new virtual environment and replace
+# the symlink .venv; the previous virtual environment is removed at the end,
+# once walt-server-setup has restarted the services which were using it
+# (see dev/venv-install.sh).
+install:
+	@$(MAKE) PACKAGES="$(INSTALLABLE_PACKAGES)" build-packages
+	@dev/venv-install.sh install $(patsubst %,./%/dist/*.whl,$(INSTALLABLE_PACKAGES))
+	@$(ROOT_DIR)/.venv/bin/walt-server-setup
+	@dev/venv-install.sh cleanup
 
 uninstall:
 	@$(MAKE) PACKAGES="$(ALL_PACKAGES)" uninstall-packages
@@ -45,17 +46,13 @@ uninstall:
 # parallel make -j steps could fail if trying to uninstall several
 # namespace packages in parallel: so uninstall steps should be sequential.
 # however, build steps can be run in parallel.
-install-packages:
-	@$(MAKE) PACKAGES="$(PACKAGES)" uninstall-packages build-packages
-	@$(PIP) install -q $(patsubst %,./%/dist/*.whl,$(PACKAGES))
-
 uninstall-packages:
 	@for p in $(PACKAGES); do $(MAKE) $$p.uninstall; done
 
 build-packages: build.pip-package black.pip-package
 	@dev/build-packages.sh $(PACKAGES)
 
-pull: $(patsubst %,%.pull,$(INSTALLABLE_PACKAGES_ON_SERVER))
+pull: $(patsubst %,%.pull,$(INSTALLABLE_PACKAGES))
 
 clean: $(patsubst %,%.clean,$(ALL_PACKAGES))
 
@@ -67,6 +64,18 @@ clean: $(patsubst %,%.clean,$(ALL_PACKAGES))
 
 compile-doc:
 	@dev/compile-doc.sh $(ROOT_DIR)
+
+# like quick-venv-update, this does not change the version of the installed
+# packages: it just copies the compiled doc (and its markdown sources)
+# to .venv, where "walt help show" and the web server of walt read them.
+quick-doc-update: compile-doc
+	@doc_dir="$$($(PYTHON) -c 'import os, walt.doc; print(os.path.dirname(walt.doc.__file__))')" && \
+		for d in html md; do \
+			rm -rf "$$doc_dir/$$d.new" && \
+			cp -r "doc/walt/doc/$$d" "$$doc_dir/$$d.new" && \
+			rm -rf "$$doc_dir/$$d" && mv "$$doc_dir/$$d.new" "$$doc_dir/$$d" && \
+			echo "updated $$doc_dir/$$d"; \
+		done
 
 %.build:
 	@$(MAKE) PACKAGES="$*" build-packages

@@ -382,20 +382,32 @@ def undivert(path):
     )
 
 
+def remove_entries_of_venv_from_path_var(path, venv_prefix):
+    """Remove the entries of the PATH variable <path> which are in the
+    virtual environment <venv_prefix>.
+
+    Paths are compared once resolved: the venv may be reached through a
+    symlink (e.g. .venv -> .venvs/<date-time>, see dev/venv-install.sh).
+    """
+    venv_prefix = Path(venv_prefix).resolve()
+    return ":".join(
+        path_entry
+        for path_entry in path.split(":")
+        if not Path(path_entry).resolve().is_relative_to(venv_prefix)
+    )
+
+
 # We now install walt python packages in a virtual environment
 # (at least for the server).
 # Previously they were installed in the base python environment of the OS.
 # This procedure cleans up any walt python package found there,
 # and any obsolete vitrual environment.
 def cleanup_old_walt_install():
-    # we temporarily remove the venv prefix from the PATH variable,
+    # we temporarily remove the venv from the PATH variable,
     # to target the python executable of the base environment of the OS.
     saved_path = os.environ["PATH"]
-    os.environ["PATH"] = ":".join(
-        path_entry
-        for path_entry in os.environ["PATH"].split(":")
-        if not path_entry.startswith(sys.prefix)
-    )
+    os.environ["PATH"] = remove_entries_of_venv_from_path_var(
+        saved_path, sys.prefix)
     print("Looking for obsolete WalT packages... ", end="")
     sys.stdout.flush()
     proc = subprocess.run(
