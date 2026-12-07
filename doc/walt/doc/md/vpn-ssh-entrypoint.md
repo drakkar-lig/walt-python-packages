@@ -29,6 +29,13 @@ The generated script is small, you can obviously check it if you want. It just c
 It does not touch the global configuration of OpenSSH.
 
 
+## Keeping the VPN SSH entrypoint up to date
+
+This machine is reachable from internet, and the SSH connections it relays carry the traffic of the VPN nodes.
+So keep its operating system up to date, especially its OpenSSH software.
+The cryptographic algorithms protecting these connections are negotiated between the OpenSSH software of the nodes, of this machine, and of the WalT server: an outdated OpenSSH version on this machine may prevent the use of the most recent algorithms (for instance, OpenSSH 9.0 and later use key exchange algorithms designed to resist future quantum computers).
+
+
 ## Updating the VPN SSH entrypoint in WalT
 
 To let WalT nodes use the newly installed VPN SSH entrypoint, use `walt-server-setup --edit-conf`. The third interactive screen is the one about VPN settings. When you update the VPN SSH entrypoint, an SSH connexion test will be automatically performed to verify your entry.
