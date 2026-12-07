@@ -35,7 +35,8 @@ Note: execution traces are not human-readable, use `walt-server-trackexec-replay
 
 Note: `walt-server-trackexec-replay` and `walt-server-trackexec-analyse` are
 aliases of `trackexec replay` and `trackexec analyse`: trackexec is a standalone
-python package (`trackexec` on PyPI), also usable outside of WalT.
+python package (`trackexec` on PyPI, developed at
+https://github.com/drakkar-lig/trackexec), also usable outside of WalT.
 For instance, `trackexec record <script.py>` records the execution of any python
 script.
 
@@ -103,4 +104,5 @@ The estimated timestamp of each instruction is computed linearly based on the tw
 closest timestamps recorded. The time spent writing blocks is excluded from the
 execution times computed by the analysis.
 
-The code of trackexec itself is at `trackexec/trackexec/`.
+The code of trackexec itself is developed in its own repository:
+https://github.com/drakkar-lig/trackexec.

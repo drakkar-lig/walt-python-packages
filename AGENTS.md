@@ -69,7 +69,7 @@ These commands act on the walt server of the machine, i.e. on a live platform.
   links into the worktree. To test the code of a worktree on the server:
   - build all the packages installed on a server there, since they depend
     on each other with exact versions (`<walt-version>+<git-hash>`):
-    `make PACKAGES="common ttypage trackexec virtual doc client server" build-packages`;
+    `make PACKAGES="common virtual doc client server" build-packages`;
   - install all these wheels in the `.venv` of the main repository
     (`pip install --no-deps --force-reinstall <pkg>/dist/*.whl ...`), then
     restart `walt-server`;

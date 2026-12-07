@@ -7,62 +7,12 @@ PACKAGE_GENERIC_INFO = dict(
     url="https://walt-project.liglab.fr",
 )
 
-# Versions of packages not following the walt version number.
-TTYPAGE_VERSION = "0.1.1"
+# Compatible versions of packages developed in their own repositories
+# (https://github.com/drakkar-lig/ttypage, https://github.com/drakkar-lig/trackexec).
 TTYPAGE_VERSION_RANGE = ">=0.1,<0.2"
-TRACKEXEC_VERSION = "0.1"
 TRACKEXEC_VERSION_RANGE = ">=0.1,<0.2"
 
 PACKAGE_SPECIFIC_INFO = {
-    # ttypage is a standalone package (no dependency on walt packages),
-    # with its own version number (see TTYPAGE_VERSION above).
-    "ttypage": dict(
-        subdir="ttypage",
-        requires=[
-            "pygments>=2.2.0",
-        ],
-        extras_require={
-            "markdown": [
-                "commonmark>=0.7.5",
-                "termaid>=0.9.0",   # renders mermaid diagrams in the terminal
-            ],
-        },
-        version_str=TTYPAGE_VERSION,
-        readme="README.md",     # description on PyPI (must be in MANIFEST.in)
-        setup=dict(
-            description="Terminal pager for markdown documents and formatted text.",
-            keywords="terminal pager markdown viewer",
-            url="https://github.com/drakkar-lig/walt-python-packages/tree/master/ttypage",
-            entry_points={
-                "console_scripts": [
-                    "ttypage = ttypage.cli:run",
-                ]
-            },
-            include_package_data=True,
-        ),
-    ),
-    # trackexec is also a standalone package with its own version number.
-    "trackexec": dict(
-        subdir="trackexec",
-        requires=[
-            "numpy>=1.24.3",
-            "numba>=0.58.1",
-            "ttypage" + TTYPAGE_VERSION_RANGE,  # replay tool
-        ],
-        version_str=TRACKEXEC_VERSION,
-        readme="README.md",     # description on PyPI (must be in MANIFEST.in)
-        setup=dict(
-            description="Record, replay and analyse the execution of python code.",
-            keywords="execution trace tracer replay debugger profiling",
-            url="https://github.com/drakkar-lig/walt-python-packages/tree/master/trackexec",
-            entry_points={
-                "console_scripts": [
-                    "trackexec = trackexec.cli:run",
-                ]
-            },
-            include_package_data=True,
-        ),
-    ),
     "walt-doc": dict(
         subdir="doc",
         requires=[
