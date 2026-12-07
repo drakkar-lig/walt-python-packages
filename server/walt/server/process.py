@@ -312,6 +312,12 @@ class EvProcessesManager(object):
                         t.pipe_manager.recv()  # msg is probably "END_EXIT"
                         #_log_dbg_exit(f"{t.name} process did end")
                         clean_exit = True
+                except INVALID_PIPE_ERRORS:
+                    # the process ended without notifying us (poll()
+                    # returns True when the pipe is closed): continue
+                    # with the other processes, otherwise they would
+                    # keep running and the manager would hang on exit
+                    pass
                 finally:
                     if not clean_exit:
                         _log_dbg_exit(f"sending SIGKILL to {t.name}")
