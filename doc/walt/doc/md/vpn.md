@@ -78,6 +78,8 @@ As soon as the VPN is enabled on server side, the node enrollment procedure is f
 
 For instance, if "Node 3" of the figure is a Raspberry Pi 5, then after the first boot one can reconnect it next to "Node 5" or "Node 7", and it will just work.
 
+A VPN node only boots files signed by its WalT server. To move it to another WalT platform, first reinitialize its EEPROM with the SD card recovery procedure (see [`walt help show node-install`](node-install.md)), then connect it to the WalT network of the new platform.
+
 
 ## Performance note
 
@@ -98,29 +100,17 @@ The VPN nodes already deployed will automatically take the change into account.
 See [`walt help show vpn-http-entrypoint`](vpn-http-entrypoint.md) and [`walt help show vpn-ssh-entrypoint`](vpn-ssh-entrypoint.md) for the details.
 
 
-## Enforced vs permissive VPN boot modes
+## SD card cache of the boot files
 
-The VPN server setup screen, accessible by running `walt-server-setup --edit-conf`, proposes another setting called `VPN boot mode`. It defines which boot procedures are allowed for VPN nodes.
+A SD card can keep a copy of the boot files of a VPN node, so that the node
+does not download them (about 30 MB) at each boot, e.g. when it is connected
+through a network with limited data (a mobile network). To set it up:
+1. Checkout https://walt-project.liglab.fr/downloads and download archive `rpi-5-vpn-sd-cache.tar.gz`
+2. Extract it to a SD card formatted the usual way (1 single partition, FAT32 filesystem); this will create one file only
+3. Insert this SD card in the slot of the VPN node
 
-Two values are possible:
-* enforced: only allow the VPN boot procedure. Recommended when
-  VPN nodes are installed in public places.
-* permissive: try the VPN boot procedure; if this fails, try an
-  unsecure TFTP boot, and if this fails too, try to boot from the
-  SD card.
-
-See [`walt help show vpn-security`](vpn-security.md) for more info.
-
-This choice can be reverted at any time by returning again to
-the server setup screens (i.e., `walt-server-setup --edit-conf`).
-
-On bootup, VPN nodes automatically reflash their EEPROM to
-reflect changes in VPN settings.
-
-Even if "enforced" mode was selected, it is always possible to
-reinitialize the EEPROM of a board, by using an SD card and the
-archive called `rpi-5-sd-recovery.tar.gz`.
-See [`walt help show node-install`](node-install.md).
+Use a dedicated SD card: do not leave in the node the SD card used for
+updating the EEPROM of boards (`rpi-5-sd-recovery.tar.gz`).
 
 See [`walt help show vpn-boot`](vpn-boot.md) for more
 technical details about the VPN boot.

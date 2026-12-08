@@ -11,9 +11,12 @@ Key source references (WALT server):
 - `server/walt/server/services/httpd/httpd.py`
 - `server/walt/server/processes/main/vpn.py` → `enrollment()`
 - `server/walt/server/setup/vpn.py`
+- `server/walt/server/mount/walt-vpn-auto-enroll` (enrollment script,
+  installed in OS images)
 
-The *OS-image* side of the mechanism (enrollment service, `boot.img`
-maintenance) is covered in the `walt-images` repository (section 6).
+The *OS-image* side of the mechanism (enrollment service, initramfs,
+`boot.img` maintenance) is covered in section 6 and in the `walt-images`
+repository.
 
 
 ## 1. Deployment context
@@ -50,13 +53,12 @@ identical for all cases.
 | Node & context | What happens |
 |----------------|--------------|
 | Not VPN-enabled / not yet enrolled (must be on the walt-net) | classical TFTP boot from the walt-net; if the image provides the enrollment service, the node enrolls (section 3). |
-| VPN node, physically on the walt-net | boots directly from the server, **no tunnel** (it is already in the walt-net: permissive mode may use classical TFTP, enforced mode uses HTTP boot); the walt-net identity is verified first. |
-| VPN node, outside the walt-net | HTTP-boots, then opens an **SSH tunnel** through the entrypoints to reach the walt-net and mount its rootfs. |
+| VPN node, physically on the walt-net | boots from the SD card cache or HTTP-boots, then **no tunnel** (it is already in the walt-net); the walt-net identity is verified first. |
+| VPN node, outside the walt-net | boots from the SD card cache or HTTP-boots, then opens an **SSH tunnel** through the entrypoints to reach the walt-net and mount its rootfs. |
 
 Details of the TFTP/HTTP start and of the tunnel setup are given in
-sections 3 and 4. The distinction between "VPN boot mode" (a global WALT server
-setting) and the board "boot order" (a standard Raspberry Pi firmware setting)
-is clarified in section 5.
+sections 3 and 4. The EEPROM boot settings and the SD card cache of the boot
+files are described in section 5.
 
 
 ## 2. Boot files: prepared, signed, and served
@@ -135,15 +137,15 @@ sequenceDiagram
     OS->>OS: OS boots normally
 
     Note over OS: the image provides a systemd service,<br/>walt-vpn-auto-enroll, started at OS boot
-    OS->>OS: read current EEPROM values (entrypoint, boot mode, vpn mac)<br/>if already VPN-enabled (in this case: no)
-    OS->>S: GET node-conf (ssh/http entrypoint,<br/>boot mode, vpn mac) over http://server.walt
+    OS->>OS: read current EEPROM values (entrypoints, boot settings, vpn mac)<br/>if already VPN-enabled (in this case: no)
+    OS->>S: GET node-conf (ssh/http entrypoint,<br/>vpn mac) over http://server.walt
     OS->>OS: generate an SSH keypair
     OS->>S: POST /walt-vpn/enroll (ssh-pubkey)
     S->>S: sign the node SSH pubkey with the VPN CA,<br/>allocate the node vpn MAC
     S-->>OS: ok
     OS->>S: GET node-conf/ssh-pubkey-cert, ssh-entrypoint-host-keys,<br/>public.pem, http-path
 
-    OS->>OS: build a new EEPROM image:<br/>BOOT_ORDER (HTTP boot) + WALT_VPN_* variables<br/>(ssh and http entrypoints, boot mode, vpn mac, creds)
+    OS->>OS: build a new EEPROM image:<br/>BOOT_ORDER (SD card, HTTP boot), SIGNED_BOOT=1<br/>+ WALT_VPN_* variables<br/>(ssh and http entrypoints, vpn mac, creds)
     OS->>BOARD: flash the EEPROM
     BOARD->>BOARD: reboot
     Note over BOARD: the node is now a VPN-capable node,<br/>next boot uses HTTP boot (see section 4)
@@ -169,7 +171,8 @@ sequenceDiagram
     participant EPSSH as "SSH entrypoint"
     participant S as "WALT server<br/>(daemon + httpd, on walt-net)"
 
-    R->>R: power on, follow EEPROM boot order<br/>(HTTP boot enabled)
+    R->>R: power on, follow EEPROM boot order<br/>(SD card, then HTTP boot)
+    Note over R: if the SD card holds a valid copy of boot.img + boot.sig<br/>(section 5), the firmware boots it and skips steps 2-5
     R->>EPHTTP: firmware HTTP boot: GET boot.img + boot.sig
     EPHTTP->>S: (routes the request into walt-net)
     S-->>EPHTTP: boot.img + boot.sig
@@ -198,42 +201,65 @@ the OS image and runs a WalT boot script. This script:
 2. decides whether to use the VPN, only if the image ships the WalT VPN client
    (i.e. the image is VPN-capable) **and** the board
    is VPN-enabled (EEPROM contains a `WALT_VPN_MAC`):
-   - if the local network is detected as a walt-net (DHCP DNS domain `walt`)
-     *and* the boot mode is **permissive**, the node simply boots classically,
-     without the tunnel;
-   - otherwise (VPN enabled), if it is already on a walt-net it first verifies
+   - if it is already on a walt-net (DHCP DNS domain `walt`), it first verifies
      securely that it really is the WalT network (`walt-vpn-client
      --check-server`), then bypasses the tunnel but reconfigures its interface
      with the VPN MAC; if it is *not* on a walt-net, it establishes the SSH
      tunnel via `walt-vpn-client`;
-3. then mounts the root filesystem (NFS) and runs `/bin/walt-init`.
-
-Whether the firmware may fall back to a classical TFTP boot when the HTTP boot
-fails is governed by the EEPROM boot order, which derives from the global VPN
-boot mode (section 5).
+3. updates the SD card cache of the boot files, if any (section 5);
+4. then mounts the root filesystem (NFS) and runs `/bin/walt-init`.
 
 
-## 5. VPN boot mode versus board boot order
+## 5. EEPROM boot settings and SD card cache
 
-These two notions are related but distinct:
+The **boot order** is a standard Raspberry Pi firmware setting, stored in the
+EEPROM, that lists the boot methods the firmware tries. The enrollment script
+flashes the same boot settings in the EEPROM of every VPN node:
 
-- **VPN boot mode** (`enforced` / `permissive`) is a **WALT server setting,
-  global** (i.e. the same for all VPN-capable nodes), managed server-side by
-  `walt-server-setup`.
-- **Boot order** is a **standard Raspberry Pi firmware setting**, stored in the
-  EEPROM, that lists the boot methods the firmware is allowed to try (SD card,
-  TFTP, HTTP boot, ...).
-
-They are connected through the EEPROM programming: the global VPN boot mode is
-translated into a **global boot-order configuration** that is flashed into the
-EEPROM of every VPN-capable RPi5 node:
-
-- **enforced** → signed HTTP boot only (`BOOT_ORDER = 0xf7`), no fallback;
-- **permissive** → HTTP boot, then TFTP, then SD card (`BOOT_ORDER = 0xf127`).
+- `BOOT_ORDER=0xf71`: SD card, then HTTP boot;
+- `SIGNED_BOOT=1`: whatever the boot method, the firmware only boots a
+  `boot.img` whose `boot.sig` is valid (verified with the server key
+  `public.pem`, stored in the EEPROM). A board cannot boot over TFTP, or boot
+  another OS from a SD card.
 
 The EEPROM is (re)flashed at enrollment (section 3) and again whenever VPN
-settings change on the server; the firmware then uses the boot order at each
-power-on.
+settings change on the server (e.g., the entrypoints); the firmware then uses
+these settings at each power-on.
+
+Before WalT v11, there was a "VPN boot mode" server setting: `enforced` (HTTP
+boot only, `BOOT_ORDER=0xf7`) or `permissive` (HTTP boot, then TFTP, then SD
+card, `BOOT_ORDER=0xf127`). Since WalT v11, nodes always use the settings
+above: the enrollment script reflashes the EEPROM of nodes enrolled with the
+older settings, and keeps `WALT_VPN_BOOT_MODE=enforced` in the EEPROM for the
+initramfs of images built before WalT v11.
+
+### SD card cache of the boot files
+
+Downloading `boot.img` (about 30 MB) at each boot is a problem for nodes
+connected through a network with limited data (e.g., a mobile network). A SD
+card prepared with archive `rpi-5-vpn-sd-cache.tar.gz` (a FAT partition
+holding a marker file, `WALT-VPN-BOOT-CACHE.txt`) lets the node keep a copy of
+`boot.img` and `boot.sig`. The initramfs of images supporting this cache
+manages the card, once the node is in the walt-net (in OS images built from
+`walt-images`: function `walt_vpn_sd_cache` of `walt-vpn-tools`). It downloads
+the current `boot.sig` from the server (a few hundred bytes); the first line
+of a `boot.sig` file is the sha256 of the corresponding `boot.img`. The device
+tree property `/proc/device-tree/chosen/bootloader/boot-mode` indicates the
+boot source:
+
+- **booted from the SD card** (`1`): if the first line of the card's
+  `boot.sig` differs from the one of the server's `boot.sig`, the node was
+  directed to another image (e.g., `walt node boot`): the initramfs removes
+  `boot.img` and `boot.sig` from the card and reboots, so that the firmware
+  HTTP-boots the right image;
+- **HTTP boot** (`7`): the firmware tried the card first, so it has no valid
+  copy: the initramfs downloads `boot.img`, checks its sha256, and writes both
+  files to the card.
+
+Thus only images supporting this cache write to the card, and only their own
+boot files: when the node is directed to an older image, the card is emptied,
+and this image is HTTP-booted. Failures (no card, download error...) are
+logged, and the node continues booting.
 
 
 ## 6. What the OS image must provide
@@ -249,10 +275,21 @@ the `walt-images` repository, and support VPN booting (the default image
 for which images are VPN-capable and how). Concretely, a VPN-capable image
 contributes:
 
-- **An enrollment service** (`walt-vpn-auto-enroll`). Started once the OS is
-  booted, it performs enrollment (section 3) and re-flashes the EEPROM when
-  VPN settings change (section 5). It runs only on real hardware, not in
-  `walt image shell`.
+- **An enrollment service**, started once the OS is booted (only on real
+  hardware, not in `walt image shell`). It runs `/bin/walt-vpn-auto-enroll`,
+  which performs enrollment (section 3) and re-flashes the EEPROM when VPN
+  settings change (section 5). The image must provide the tools this script
+  needs (listed at the top of the server's version). The script itself may
+  come from two places:
+  - WalT servers v11 and later install their own version when they mount
+    the image, so that it always matches their `/walt-vpn/*` HTTP API; it
+    replaces the version of the image, if any;
+  - WalT v10 servers do not install it, so supporting them **requires** the
+    image to embed its own version, at the same path, compatible with the
+    HTTP API of WalT v10. For instance, see the script of image
+    `waltplatform/rpi64-debian:trixie` (`/usr/bin` is `/bin` on debian).
+    An image without this embedded version **must** specify
+    `LABEL walt.server.minversion="11"` (or higher).
 - **`/boot/update-boot-files.sh`**, which builds the
   `<image>:/boot/rpi-5-b/boot.img` FAT archive for HTTP boot from the RPi boot
   files:
@@ -270,7 +307,8 @@ contributes:
   boot procedure. The same kind of files are found in the boot directory of
   non-VPN-capable models, e.g. `<image>:/boot/rpi-3-b-plus/`.
 - **The initramfs boot script and the VPN client** (decision logic described
-  in section 4).
+  in section 4), and optionally the management of the SD card cache
+  (section 5).
 
 Because an important part of the mechanism lives inside the OS image, some
 third-party or more minimalistic WALT images may **not** support RPi5 VPN

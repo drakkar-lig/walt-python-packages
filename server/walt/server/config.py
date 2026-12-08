@@ -47,13 +47,15 @@ def check_conf():
 def sanitize_conf(conf):
     if "vpn" in conf:
         vpnconf = conf["vpn"]
+        # before WalT v11, there was a VPN boot mode ("enforced" or
+        # "permissive"); VPN nodes now always use the "enforced" mode
+        vpnconf.pop("boot-mode", None)
         if "enabled" in vpnconf:
             if vpnconf["enabled"]:
                 attrs = set((
                     'enabled',
                     'ssh-entrypoint',
-                    'http-entrypoint',
-                    'boot-mode'))
+                    'http-entrypoint'))
                 if set(vpnconf.keys()) != attrs:
                     # invalid, discard
                     conf["vpn"] = {"enabled": False}
@@ -65,8 +67,7 @@ def sanitize_conf(conf):
         else:
             attrs = set((
                 'ssh-entrypoint',
-                'http-entrypoint',
-                'boot-mode'))
+                'http-entrypoint'))
             if set(vpnconf.keys()) == attrs:
                 # early VPN deployments did not have the "enabled" attr
                 # but this one seemed to be configured.

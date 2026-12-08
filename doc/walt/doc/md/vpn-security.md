@@ -40,7 +40,7 @@ See [`walt help show vpn-boot`](vpn-boot.md) for more
 technical details.
 
 
-## VPN Boot modes
+## Signed boot
 
 The Raspberry Pi boards do not include a secure element, so
 the VPN secrets are left readable in their EEPROM. To prevent
@@ -51,25 +51,16 @@ are only readable by WalT users.
 
 However, if unauthorized people can access a board physically,
 they could try to make it boot another OS, and bypass this
-security measure. The "VPN boot mode" setting, accessible in the
-server setup screens (i.e., `walt-server-setup --edit-conf`),
-can be set to "enforced" to solve this issue.
+security measure. This is why the EEPROM of VPN nodes enables
+signed boot, and stores the public key of the WalT server: nodes
+only boot files signed by the server, whether they come from the
+HTTP entrypoint or from their copy on the SD card (see
+[`walt help show vpn`](vpn.md)). A board cannot boot over TFTP, or
+boot another OS from a SD card.
 
-This setting actually defines which boot procedures are allowed
-for VPN nodes:
-* enforced: only allow the VPN boot procedure. Recommended when
-  VPN nodes are installed in public places.
-* permissive: try the VPN boot procedure; if this fails, try an
-  unsecure TFTP boot (e.g., this allows a board to boot after it
-  was moved to another WalT platform), and if this fails too, try
-  to boot an OS from the SD card.
-
-On bootup, VPN nodes automatically reflash their EEPROM to reflect
-a change of this setting.
-
-Even if "enforced" mode was selected, it is always possible to
-reinitialize the EEPROM of a board, by using an SD card and the
-archive called `rpi-5-sd-recovery.tar.gz`.
+It is still possible to reinitialize the EEPROM of a board, by
+using an SD card and the archive called `rpi-5-sd-recovery.tar.gz`
+(e.g., when moving a board to another WalT platform).
 See [`walt help show node-install`](node-install.md).
 After such a reinitialization, the EEPROM is obviously free of any
 VPN secrets, and the board is ready to register again as a WalT VPN
