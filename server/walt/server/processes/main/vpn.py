@@ -79,12 +79,6 @@ class VPNManager:
                 self.save_http_ep_history()
         return entrypoint
 
-    def get_vpn_boot_mode(self):
-        vpn_conf = conf.get("vpn")
-        if vpn_conf is None:
-            return None
-        return vpn_conf.get("boot-mode")
-
     def load_http_ep_history(self):
         if VPN_HTTP_EP_HISTORY_FILE.exists():
             return pickle.loads(VPN_HTTP_EP_HISTORY_FILE.read_bytes())

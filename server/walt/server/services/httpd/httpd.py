@@ -335,7 +335,10 @@ def run_web_server():
 
     @app.route("/walt-vpn/node-conf/boot-mode")
     def serve_vpn_boot_mode():
-        return get_property_value("server.vpn.boot-mode")
+        # for the walt-vpn-auto-enroll script embedded in images, which
+        # follows the HTTP API of WalT v10 (v10 also had a "permissive"
+        # mode)
+        return "enforced"
 
     @app.route("/walt-vpn/node-conf/public.pem")
     def serve_http_boot_public_pem():

@@ -47,20 +47,6 @@ By enabling the VPN, you confirm this WalT server has a static
 network configuration and its domain name will not change.
 -----------------------------------------------------------------
 """
-EXPLAIN_BOOT_MODE = """\
------------------------------------------------------------------
-If VPN nodes are installed in public places, "enforced" mode is
-recommended. Otherwise, "permissive" mode is sufficient.
-
-This choice can be reverted in the future by returning to this
-setup screen (i.e., `walt-server-setup --edit-conf`).
-On bootup, VPN nodes automatically reflash their EEPROM to
-reflect changes in VPN settings.
-
-For more info, return to the main menu by typing ctrl-C and
-display the help page about WalT VPN.
------------------------------------------------------------------
-"""
 
 WALT_VPN_USER = dict(
     home_dir=VPN_ENDPOINT_PATH,
@@ -177,20 +163,6 @@ def prompt_proto_entrypoint(proto):
     return ("OK", value)
 
 
-def prompt_boot_mode():
-    print(EXPLAIN_BOOT_MODE)
-    value = choose(
-            f"Please indicate the boot mode of VPN-capable nodes:",
-            ["permissive", "enforced"],
-            allow_ctrl_c=True,
-    )
-    if value is None:
-        return ("KO-ABORT",)
-    else:
-        print("OK.")
-        return ("OK", value)
-
-
 # pretty printing vpnconf
 # -----------------------
 
@@ -201,10 +173,6 @@ CONF_ENTRIES_ENABLED = { "ssh-entrypoint": {
                          "http-entrypoint": {
                              "label": "HTTP entrypoint",
                              "prompt-function": prompt_http_entrypoint,
-                         },
-                         "boot-mode": {
-                             "label": "VPN boot mode",
-                             "prompt-function": prompt_boot_mode,
                          },
                        }
 LABEL_PER_KEY_ENABLED = {
@@ -237,7 +205,7 @@ def pretty_print_vpnconf(vpnconf):
 
 
 def vpnconf_is_complete(vpnconf):
-    return not vpnconf["enabled"] or (len(vpnconf) == 4)
+    return not vpnconf["enabled"] or (len(vpnconf) == 3)
 
 
 def print_vpnconf_status(context, vpnconf):
@@ -359,7 +327,6 @@ def toggle_vpn(context, vpnconf):
                     "enabled": True,
                     "ssh-entrypoint": fqdn,
                     "http-entrypoint": fqdn,
-                    "boot-mode": "permissive",
                 })
         else:
             print(check[1])

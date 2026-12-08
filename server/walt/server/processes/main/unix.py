@@ -62,12 +62,6 @@ class PropertyListener(BaseUnixSocketListener):
             ep = ""
         return {"status": "OK", "response_text": ep}
 
-    def get_vpn_boot_mode(self):
-        boot_mode = self.server.vpn.get_vpn_boot_mode()
-        if boot_mode is None:
-            boot_mode = ""
-        return {"status": "OK", "response_text": boot_mode}
-
     def run(self, s, peer_addr, property_id, node_ip=None):
         if property_id == "node.vpn.mac":
             result = self.server.vpn.get_vpn_mac(node_ip)
@@ -75,8 +69,6 @@ class PropertyListener(BaseUnixSocketListener):
             result = self.get_entrypoint_property("ssh")
         elif property_id == "server.vpn.http-entrypoint":
             result = self.get_entrypoint_property("http")
-        elif property_id == "server.vpn.boot-mode":
-            result = self.get_vpn_boot_mode()
         else:
             result = {"status": "KO", "error_msg": "Invalid property-id."}
         self.send_resp(s, peer_addr, result)

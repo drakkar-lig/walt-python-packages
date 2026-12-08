@@ -52,6 +52,7 @@ NODE_SCRIPTS = {
     "walt-init-nbd": (False, True),
     "walt-dump-diff-tar": (False, True),
     "walt-report-lldp-neighbor": (False, False),
+    "walt-vpn-auto-enroll": (False, False),
 }
 
 TEMPLATE_ENV = dict(
