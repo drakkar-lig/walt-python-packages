@@ -225,6 +225,32 @@ def get_image_info(image_id):
     return info["Size"] // 1024, {} if labels is None else labels
 
 
+# VPN features of an image (e.g., "sd-cache"), declared by the label
+# walt.vpn.features (comma-separated list; no label means no feature).
+# See vpn-boot.md, section 6.
+VPN_FEATURES_LABEL = "walt.vpn.features"
+VPN_FEATURES_FILE = "boot/rpi-5-b/walt-vpn-features"
+
+
+def parse_vpn_features(labels):
+    features = labels.get(VPN_FEATURES_LABEL, "").split(",")
+    return [f.strip() for f in features if f.strip() != ""]
+
+
+def update_vpn_features(mount_path, labels):
+    # The initramfs of a VPN node may need the VPN features of the image
+    # it should boot: write them in its boot directory, served over HTTP
+    # with the other boot files (route /walt-vpn/per-ip/<ip>/), one per
+    # line. The file is empty when the image has no VPN feature.
+    path = Path(mount_path) / VPN_FEATURES_FILE
+    if not path.parent.is_dir():
+        return  # not an image for Raspberry Pi 5 boards
+    features = parse_vpn_features(labels)
+    content = "".join(feature + "\n" for feature in features)
+    if not path.exists() or path.read_text() != content:
+        path.write_text(content)
+
+
 def setup(image_id, mount_path, log_print, **kwargs):
     try:
         _setup(image_id, mount_path, log_print, **kwargs)
@@ -252,7 +278,7 @@ def _copy_mode(src_path, dst_path):
 # on the OS of nodes with 'network-persistent' boot mode. Though in
 # this case process_image_spec will be False.
 def _setup(image_id, mount_path, log_print, process_image_spec=True):
-    image_size_kib, _ = get_image_info(image_id)
+    image_size_kib, labels = get_image_info(image_id)
     # ensure FILES_APPEND var is completely defined
     if FILES_APPEND["/root/.ssh/authorized_keys"] is None:
         # we will authorize the server to connect to nodes
@@ -355,3 +381,5 @@ def _setup(image_id, mount_path, log_print, process_image_spec=True):
     update_timezone(mount_path)
     # generate rpi's boot.sig if a boot.img file is found
     generate_boot_sig(mount_path, log_print)
+    # write the VPN features of the image for RPi5 VPN nodes
+    update_vpn_features(mount_path, labels)
