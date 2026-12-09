@@ -1,6 +1,5 @@
 import numpy as np
 
-from collections import defaultdict
 from time import time
 
 from walt.common.formatting import format_sentence_about_nodes
@@ -280,29 +279,32 @@ def wf_reply_requester(
         # in this case we can be brief and not detail how each node was rebooted.
         wf.update_env(reboot_result="OK")
     else:
-        # not all went well
-        per_errors = defaultdict(list)
-        for node_name in hardreboot_errors:
-            errors = (hardreboot_errors[node_name],)
-            if node_name in softreboot_errors:  # if soft reboot was tried too
-                errors += (softreboot_errors[node_name],)
-            per_errors[errors].append(node_name)
-        for errors, node_names in per_errors.items():
-            if len(errors) == 1:  # no soft reboot error, just a poe reboot error
-                hard_error = errors[0]
-                explain = "failed %s (%s)" % (hard_reboot_method_name, hard_error)
-            else:
-                hard_error, soft_error = errors
-                explain = "failed soft-reboot (%s) and %s (%s)" % (
-                    soft_error,
-                    hard_reboot_method_name,
-                    hard_error,
-                )
-            logline = format_sentence_about_nodes("%s: " + explain, node_names)
-            if requester is None:
-                nodes_manager.logs.platform_log("nodes", line=logline, error=True)
-            else:
-                requester.stderr.write(f"{logline}\n")
+        # not all went well: explain the errors, grouping the nodes
+        # having the same errors in a single sentence
+        names = np.array(list(hardreboot_errors), dtype=object)
+        hard_errors = np.array(list(hardreboot_errors.values()), dtype=object)
+        hard_explain = f"{hard_reboot_method_name} (" + hard_errors + ")"
+        explain = "failed " + hard_explain
+        # nodes for which soft reboot was tried too
+        soft_errors = np.vectorize(softreboot_errors.get, otypes="O")(
+                names, None)
+        mask_soft = (soft_errors != None)
+        explain[mask_soft] = ("failed soft-reboot (" + soft_errors[mask_soft]
+                              + ") and " + hard_explain[mask_soft])
+        # group the nodes (keeping their order in each group)
+        uniq_explain, group_idx = np.unique(explain, return_inverse=True)
+        order = np.argsort(group_idx, kind="stable")
+        group_sizes = np.bincount(group_idx)
+        groups = np.split(names[order], np.cumsum(group_sizes)[:-1])
+        # (platform_log() expects a numpy array of lines)
+        loglines = np.array(list(map(format_sentence_about_nodes,
+                                     "%s: " + uniq_explain, groups)),
+                            dtype=object)
+        if requester is None:
+            nodes_manager.logs.platform_log("nodes", lines=loglines,
+                                            error=True)
+        else:
+            requester.stderr.write("\n".join(loglines) + "\n")
         # unblock client
         wf.update_env(reboot_result="FAILED")
     wf.next()
