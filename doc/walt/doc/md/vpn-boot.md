@@ -240,26 +240,36 @@ connected through a network with limited data (e.g., a mobile network). A SD
 card prepared with archive `rpi-5-vpn-sd-cache.tar.gz` (a FAT partition
 holding a marker file, `WALT-VPN-BOOT-CACHE.txt`) lets the node keep a copy of
 `boot.img` and `boot.sig`. The initramfs of images supporting this cache
-manages the card, once the node is in the walt-net (in OS images built from
-`walt-images`: function `walt_vpn_sd_cache` of `walt-vpn-tools`). It downloads
-the current `boot.sig` from the server (a few hundred bytes); the first line
-of a `boot.sig` file is the sha256 of the corresponding `boot.img`. The device
+manages the card (in OS images built from `walt-images`: function
+`walt_vpn_sd_cache` of `walt-vpn-tools`). The card only receives the boot
+files of images having the VPN feature `sd-cache` (section 6): the initramfs
+of another image would not manage the card, so the node would keep booting
+this image, even after a change of image.
+
+Once the node is in the walt-net, the initramfs downloads the current
+`boot.sig` from the server (a few hundred bytes); the first line of a
+`boot.sig` file is the sha256 of the corresponding `boot.img`. The device
 tree property `/proc/device-tree/chosen/bootloader/boot-mode` indicates the
 boot source:
 
 - **booted from the SD card** (`1`): if the first line of the card's
   `boot.sig` differs from the one of the server's `boot.sig`, the node was
-  directed to another image (e.g., `walt node boot`): the initramfs removes
-  `boot.img` and `boot.sig` from the card and reboots, so that the firmware
-  HTTP-boots the right image;
+  directed to another image (e.g., `walt node boot`). If this image has the
+  feature `sd-cache`, the initramfs downloads its `boot.img`, checks its
+  sha256, replaces the files of the card, and reboots from the card.
+  Otherwise, it removes `boot.img` and `boot.sig` from the card and
+  reboots, so that the firmware HTTP-boots the right image;
 - **HTTP boot** (`7`): the firmware tried the card first, so it has no valid
-  copy: the initramfs downloads `boot.img`, checks its sha256, and writes both
-  files to the card.
+  copy: if the image has the feature `sd-cache`, the initramfs downloads
+  `boot.img`, checks its sha256, and writes both files to the card.
 
-Thus only images supporting this cache write to the card, and only their own
-boot files: when the node is directed to an older image, the card is emptied,
-and this image is HTTP-booted. Failures (no card, download error...) are
-logged, and the node continues booting.
+Thus a change of image downloads `boot.img` once, and other boots only
+download `boot.sig`. If the node booted from the SD card and a download
+fails, it keeps the files of the card and reboots to retry: the card may be
+the only way to boot (e.g., over a network the firmware cannot HTTP-boot
+from), and the server or network should be back soon. Other failures (no
+card, failed copy after an HTTP boot...) are logged, and the node continues
+booting.
 
 
 ## 6. What the OS image must provide
@@ -308,7 +318,19 @@ contributes:
   non-VPN-capable models, e.g. `<image>:/boot/rpi-3-b-plus/`.
 - **The initramfs boot script and the VPN client** (decision logic described
   in section 4), and optionally the management of the SD card cache
-  (section 5).
+  (section 5, feature `sd-cache` below).
+- **A label `walt.vpn.features`** in the image metadata (e.g.,
+  `LABEL walt.vpn.features="sd-cache"` in its `Dockerfile`), listing the
+  optional VPN features its boot procedure supports (comma-separated; no
+  label means no optional feature, VPN boot over the wired network being the
+  baseline). Currently, the only feature is `sd-cache` (the initramfs manages
+  the SD card cache). When it mounts an image, the server writes these
+  features in `<image>:/boot/rpi-5-b/walt-vpn-features` (one per line, empty
+  file if none), so that the initramfs of a node can check the features of
+  the image the node should boot. Since images inherit the labels of the
+  image they derive from, replacing the initramfs by one lacking a listed
+  feature requires updating this label: with a `Dockerfile` (`walt image
+  shell` keeps the labels of the image).
 
 Because an important part of the mechanism lives inside the OS image, some
 third-party or more minimalistic WALT images may **not** support RPi5 VPN
