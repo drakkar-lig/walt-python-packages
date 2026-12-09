@@ -23,6 +23,7 @@ from walt.server.exports.const import(
         MOUNT_DEADLINES_PATH,
         OBSOLETE_TFTP_STANDBY_PATH,
         OBSOLETE_PERSIST_EXPORTS_PATH,
+        OBSOLETE_IMAGE_SIZE_CACHE_PATH,
 )
 from walt.server.exports.ops.dirs import wf_add_dirs, wf_remove_dirs
 from walt.server.exports.ops.symlinks import (
@@ -136,8 +137,7 @@ def detect_mounts_status():
     image_mounts, node_rw_mounts = detect_mounts()
     if len(image_mounts) > 0:
         mount_image_status = set(
-                "MOUNT-IMAGE " + image_mounts.image_id + " " +
-                image_mounts.size_kib.astype(str))
+                "MOUNT-IMAGE " + image_mounts.image_id)
     else:
         mount_image_status = set()
     if len(node_rw_mounts) > 0:
@@ -248,6 +248,11 @@ def prepare():
         shutil.rmtree(str(TFTP_STANDBY_PATH))
     # persist exports were previously (<11.0) in a separate file
     OBSOLETE_PERSIST_EXPORTS_PATH.unlink(missing_ok=True)
+    # the image size cache (shelve files <path>.db, <path>.lock...) is
+    # obsolete (<11.0): the mount command now reads the size of images
+    for path in OBSOLETE_IMAGE_SIZE_CACHE_PATH.parent.glob(
+            OBSOLETE_IMAGE_SIZE_CACHE_PATH.name + ".*"):
+        path.unlink()
 
 
 # Each node has a directory entry with:
@@ -333,9 +338,8 @@ def update(auto_recall=False):
             "SYMLINK probing " + unknown_rpis.mac_dash,
             "SYMLINK probing " + unknown_rpis.name), dtype=object)
     # image mounts
-    image_ids, uniq_idx = np.unique(db_nodes.image_id, return_index=True)
-    image_sizes = db_nodes.image_size_kib[uniq_idx].astype(str)
-    image_mounts = ("MOUNT-IMAGE " + image_ids + " " + image_sizes)
+    image_ids = np.unique(db_nodes.image_id)
+    image_mounts = ("MOUNT-IMAGE " + image_ids)
     # node rw-mounts
     rw_nodes = db_nodes[rw_nodes_mask]
     node_rw_mounts = ("MOUNT-NODE-RW " +

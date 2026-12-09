@@ -27,9 +27,7 @@ SELECT d.mac, d.ip, d.name, d.type,
   ({RPI_MAC_CONDITION})
     as is_rpi,
   NULL
-    as image_id,
-  NULL
-    as image_size_kib
+    as image_id
 FROM devices d
 LEFT JOIN nodes n ON d.mac = n.mac
 WHERE d.ip IS NOT NULL
@@ -49,14 +47,12 @@ class FilesystemsExporter:
 
     def get_exports_info(self):
         db_devices = self.db.execute(QUERY_EXPORTS_INFO)
-        # extract nodes, retrieve their image_id and image size
+        # extract nodes, retrieve their image_id
         nodes_mask = (db_devices.type == 'node')
         db_nodes = db_devices[nodes_mask]
         metadata = self.registry.get_multiple_metadata(db_nodes.image)
         image_ids = np.fromiter((m["image_id"] for m in metadata), object)
         db_nodes.image_id[:] = image_ids
-        image_sizes = np.fromiter((m["size_kib"] for m in metadata), object)
-        db_nodes.image_size_kib[:] = image_sizes
         # compute rpi devices of type "unknown"
         unknown_rpis_mask = (db_devices.type == 'unknown')
         unknown_rpis_mask &= db_devices.is_rpi.astype(bool)

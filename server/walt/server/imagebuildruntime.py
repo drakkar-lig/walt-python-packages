@@ -33,7 +33,7 @@ import time
 
 from walt.common.api import api, api_expose_attrs, api_expose_method
 from walt.common.apilink import BaseAPIService, ServerAPILink, ExposedStream
-from walt.server.exttools import buildah, podman, findmnt
+from walt.server.exttools import buildah, findmnt
 from walt.server.mount.setup import setup
 
 TMP_DIR = Path(os.environ.get("RUNTIME_WORKDIR", "/tmp"))
@@ -319,8 +319,7 @@ def get_intermediate_image_info():
     container_id = container_conf["id"]
     shared_rootfs = json.loads(buildah.inspect(container_id))["MountPoint"]
     image_id = container_conf["imageid"]
-    size_kib = json.loads(podman.inspect(image_id))[0]["Size"] // 1024
-    return shared_rootfs, image_id, size_kib
+    return shared_rootfs, image_id
 
 
 def write_run_on_node_script(rootfs, run_args, run_cwd, run_env):
@@ -486,11 +485,11 @@ def on_node_bg_process(container_id, cmd_args: list[str]) -> None:
 
     retcode = 1   # failure
     log("Preparing intermediate image for node bootup...")
-    rootfs, image_id, size_kib = get_intermediate_image_info()
+    rootfs, image_id = get_intermediate_image_info()
     # image setup() is done here and not on server side
     # because it might block a little time depending on the
     # OS image content.
-    setup(image_id, rootfs, size_kib, log)
+    setup(image_id, rootfs, log)
     config = parse_config(cmd_args)
     run_args = config["run_args"]
     run_cwd = config["run_cwd"]

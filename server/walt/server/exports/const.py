@@ -11,3 +11,4 @@ EXPORTS_STATUS_PATH = TFTP_ROOT / "status.pickle"
 MOUNT_DEADLINES_PATH = TFTP_ROOT / "deadlines.db"
 OBSOLETE_TFTP_STANDBY_PATH = TFTP_ROOT / "tftp-standby"
 OBSOLETE_PERSIST_EXPORTS_PATH = Path("/etc/exports.d/walt-persist.exports")
+OBSOLETE_IMAGE_SIZE_CACHE_PATH = TFTP_ROOT / "images" / "image-size-cache"
