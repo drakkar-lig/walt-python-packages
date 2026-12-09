@@ -125,6 +125,7 @@ class FakeSockFile:
         self.ip = ip
         self.closed = False
         self.written = []
+        self.lines = []   # lines the node will send
 
     def getpeername(self):
         return (self.ip, 12345)
@@ -136,6 +137,8 @@ class FakeSockFile:
         pass
 
     def readline(self):
+        if len(self.lines) > 0:
+            return self.lines.pop(0)
         return b""  # the connection was lost
 
     def fileno(self):
@@ -187,6 +190,17 @@ class Platform:
                             for msg, nodes in res.items()})
         self.mgr.node_request([Node(name)], req, cb, {})
         return results
+
+    def answer(self, listener, line):
+        """The node answers the pending request."""
+        listener.sock_file.lines.append(line.encode() + b"\n")
+        assert listener.handle_event(self.clock()) is True
+
+    def defer_reboot(self, *names):
+        # nodes are given as a recarray, as returned by the database
+        nodes = object_recarray([(NODES[name][1], name, NODES[name][0])
+                                 for name in names], ("mac", "name", "ip"))
+        self.mgr.defer_reboot(nodes, "image change")
 
     def down(self, *names, **details):
         self.mgr.change_nodes_bootup_status(
@@ -505,3 +519,105 @@ def test_request_after_reconnection(platform):
     platform.disconnect(old)
     assert platform.request("rpi") == {}
     assert new.sock_file.written[-1] == b"REBOOT\n"
+
+
+# -- deferred reboots ------------------------------------------------------
+
+def assert_not_booted(platform, name):
+    # no "booted" state, event, logline or notification (e.g., to
+    # "walt node wait")
+    assert name not in platform.booted
+    assert f"node {name} is booted" not in platform.logs
+    assert platform.mac(name) not in platform.nodes_manager.wait_info.macs
+    assert platform.mac(name) not in platform.nodes_manager.powersave.macs
+
+
+def test_deferred_reboot_is_sent_on_connection(platform, clock):
+    # "walt node boot" while the node is still booting, and the node
+    # cannot be hard-rebooted
+    platform.defer_reboot("rpi")
+    clock.advance(30)
+    listener = platform.connect("rpi")
+    assert listener.sock_file.written == [b"OK\n", b"REBOOT\n"]
+    clock.advance(1)
+    platform.answer(listener, "OK")
+    # the node is not considered booted, it is booting again
+    assert_not_booted(platform, "rpi")
+    assert platform.logs == ["rpi: deferred reboot OK."]
+    assert platform.boot_info("rpi").boot_start_time == clock()
+    assert platform.boot_info("rpi").cause == "image change"
+    # the node reboots: the loss of the connection is ignored
+    clock.advance(1)
+    platform.disconnect(listener)
+    assert platform.logs == ["rpi: deferred reboot OK."]
+    # the deferred reboot is done: the next bootup is a normal one
+    listener = platform.connect("rpi")
+    assert listener.sock_file.written == [b"OK\n"]
+    assert platform.booted == {"rpi"}
+    assert platform.nodes_manager.wait_info.macs == [platform.mac("rpi")]
+
+
+def test_deferred_reboot_failure(platform):
+    # the node runs, but could not reboot: it is booted
+    platform.defer_reboot("rpi")
+    listener = platform.connect("rpi")
+    assert_not_booted(platform, "rpi")
+    platform.answer(listener, "KO /bin/walt-reboot is not executable")
+    assert platform.logs == [
+        "rpi: deferred reboot failed (ko /bin/walt-reboot is not executable).",
+        "node rpi is booted"]
+    assert platform.booted == {"rpi"}
+    assert platform.nodes_manager.wait_info.macs == [platform.mac("rpi")]
+
+
+def test_deferred_reboot_lost_connection(platform):
+    # the connection is lost before the node answers: it is not booted
+    platform.defer_reboot("rpi")
+    listener = platform.connect("rpi")
+    platform.disconnect(listener)
+    assert_not_booted(platform, "rpi")
+    assert platform.logs == ["rpi: deferred reboot failed (ko empty read)."]
+
+
+def test_deferred_reboot_expires(platform, clock):
+    # the node was not booting (e.g., powered off): it boots much later,
+    # with an up-to-date configuration
+    platform.defer_reboot("rpi")
+    clock.advance(DEFAULT_TIMEOUT + 1)
+    listener = platform.connect("rpi")
+    assert listener.sock_file.written == [b"OK\n"]
+
+
+def test_deferred_reboot_cancelled_by_down(platform):
+    # e.g., the node was rebooted meanwhile, or powered off (powersave)
+    platform.defer_reboot("rpi")
+    platform.down("rpi", cause="powersave", method="PoE")
+    listener = platform.connect("rpi")
+    assert listener.sock_file.written == [b"OK\n"]
+
+
+def test_deferred_reboot_of_another_node(platform):
+    platform.defer_reboot("rpi")
+    assert platform.connect("vn1").sock_file.written == [b"OK\n"]
+    assert platform.connect("rpi").sock_file.written == [b"OK\n",
+                                                         b"REBOOT\n"]
+
+
+def test_new_deferred_reboot_replaces_previous_one(platform, clock):
+    platform.defer_reboot("rpi", "vn1")
+    clock.advance(DEFAULT_TIMEOUT - 10)
+    platform.defer_reboot("rpi")    # new deadline for rpi only
+    # (the boot timeout of the nodes restarts too, as with a real reboot
+    # request; otherwise the boot timeout check would reboot them)
+    platform.mgr.record_nodes_boot_start([Node("rpi"), Node("vn1")])
+    clock.advance(20)
+    assert platform.connect("vn1").sock_file.written == [b"OK\n"]
+    assert platform.connect("rpi").sock_file.written == [b"OK\n",
+                                                         b"REBOOT\n"]
+    assert platform.mgr._deferred_reboots.size == 0
+
+
+def test_deferred_reboot_of_forgotten_node(platform):
+    platform.defer_reboot("rpi")
+    platform.mgr.forget_device(platform.mac("rpi"))
+    assert platform.mgr._deferred_reboots.size == 0

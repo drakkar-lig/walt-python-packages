@@ -25,8 +25,15 @@ from walt.common.tcp import Requests
 NODE_DEFAULT_BOOT_RETRIES = 9
 NODE_DEFAULT_BOOT_TIMEOUT = 180
 NODE_MIN_BOOT_TIMEOUT = 60
+MSG_NOT_BOOTED_YET = "Node is not booted yet"
 
 np_extract_cause = np.vectorize(operator.methodcaller("get", "cause", None), otypes="O")
+get_ip = operator.attrgetter("ip")
+
+# pending deferred reboots, see defer_reboot()
+DEFERRED_REBOOTS_DT = np.dtype([("mac", object), ("ip", object),
+                                ("name", object), ("deadline", float),
+                                ("cause", object)])
 
 
 def np_lookup(column, mapping, default=None):
@@ -57,10 +64,16 @@ class NodeNetServiceListener:
         self.conn_serial = next(self.manager._conn_serial_seq)
         # note: the connection is registered synchronously when it is
         # accepted, so the event timestamp is just time() here.
-        self._add_booted_evt(True)
+        # If the node should reboot right away (deferred reboot), it is
+        # not considered booted.
+        if not self.manager.apply_deferred_reboot(self):
+            self._add_booted_evt(True)
 
     def set_keepalive(self):
         self.sock_file.set_keepalive()
+
+    def is_connected(self):
+        return self._status != "BROKEN"
 
     def _add_booted_evt(self, booted, event_ts=None, **details):
         # 'event_ts' must be the event-loop detection time when available
@@ -102,7 +115,9 @@ class NodeNetServiceListener:
             err = str(e)
         # If we are here, there was an Exception or an empty read, which means
         # the connection was lost.
-        if self._status == "REQUESTING":
+        was_requesting = (self._status == "REQUESTING")
+        self._status = "BROKEN"    # before the callback, see is_connected()
+        if was_requesting:
             self._return_node_response(f"KO {err}")
         # A lost connection is always recorded here.  Whether this event is
         # significant or merely the (expected) consequence of a previous
@@ -116,7 +131,6 @@ class NodeNetServiceListener:
         self._add_booted_evt(False, event_ts=ts,
                              cause=f"unknown ({err})",
                              note="server-detected disconnection")
-        self._status = "BROKEN"
         return False  # we should be removed from the event loop
 
     def close(self):
@@ -170,6 +184,7 @@ class NodeNetServiceManager(object):
         self._booted_conn_serial = {}
         self._boot_info = {}
         self._boot_info_table = None
+        self._deferred_reboots = np.recarray(0, dtype=DEFERRED_REBOOTS_DT)
         self._next_bg_process = None
         self._bg_processing = False
         self._cleaning_up = False
@@ -189,6 +204,8 @@ class NodeNetServiceManager(object):
         return self._booted_macs.copy()
 
     def forget_device(self, mac):
+        self._deferred_reboots = self._deferred_reboots[
+                self._deferred_reboots.mac != mac]
         self._booted_macs.discard(mac)  # if ever it was inside
         self._booted_conn_serial.pop(mac, None)
         if mac in self._boot_info:
@@ -280,7 +297,73 @@ class NodeNetServiceManager(object):
         # are never discarded by the batch processor anyway).
         self._booted_events += [(node.ip, now, 0, booted, details)
                                 for node in nodes]
+        if not booted and self._deferred_reboots.size > 0:
+            # the node is going down (reboot, powersave...): a deferred
+            # reboot is no longer needed
+            ips = list(map(get_ip, nodes))
+            self._deferred_reboots = self._deferred_reboots[
+                    ~np.isin(self._deferred_reboots.ip, ips)]
         self._plan_bg_process()
+
+    def defer_reboot(self, nodes, cause):
+        # These nodes (a recarray) should be rebooted, but they are still
+        # booting (MSG_NOT_BOOTED_YET), and they could not be hard-rebooted
+        # (e.g., VPN nodes, or nodes without PoE). Since they may be
+        # booting an outdated configuration (e.g., the previous image, in
+        # the case of "walt node boot"), we send them a REBOOT request
+        # when their bootup completes, i.e., when they connect.
+        # This request expires with the boot timeout of the node.
+        timeout_per_mac = dict(self._boot_info_table[["mac", "timeout"]])
+        timeouts = np_lookup(nodes.mac, timeout_per_mac)
+        timeouts[timeouts == None] = NODE_DEFAULT_BOOT_TIMEOUT
+        deferred = np.recarray(nodes.size, dtype=DEFERRED_REBOOTS_DT)
+        deferred.mac, deferred.ip, deferred.name = nodes.mac, nodes.ip, nodes.name
+        deferred.deadline = time() + timeouts.astype(float)
+        deferred.cause = cause
+        # a new request replaces the previous one, if any
+        kept = self._deferred_reboots[
+                ~np.isin(self._deferred_reboots.mac, deferred.mac)]
+        self._deferred_reboots = np.concatenate((kept, deferred)).view(
+                np.recarray)
+
+    def apply_deferred_reboot(self, listener):
+        """Called when a node connects (i.e., its bootup completes).
+           If a reboot of this node was deferred (see defer_reboot()),
+           send the REBOOT request and return True. In this case, the node
+           is not considered booted: no "booted" event is recorded, and
+           related code (e.g., "walt node wait") is not triggered."""
+        if self._deferred_reboots.size == 0:
+            return False  # fast path
+        mask = (self._deferred_reboots.ip == listener.node_ip)
+        if not mask.any():
+            return False  # no deferred reboot for this node
+        node = self._deferred_reboots[mask][0]
+        self._deferred_reboots = self._deferred_reboots[~mask]
+        if time() > node.deadline:
+            return False  # expired
+        cause = node.cause
+
+        def cb(env, node, result_msg):
+            if result_msg == "OK":
+                # the node is booting again
+                mask = (self._boot_info_table.mac == node.mac)
+                self._boot_info_table.boot_start_time[mask] = time()
+                self._boot_info_table.cause[mask] = cause
+                self._plan_bg_process()
+                self._logs.platform_log(
+                    "nodes", line=f"{node.name}: deferred reboot OK.")
+                return
+            self._logs.platform_log(
+                "nodes", error=True,
+                line=f"{node.name}: deferred reboot failed "
+                     f"({result_msg.lower()}).")
+            if listener.is_connected():
+                # the node runs (but could not reboot): it is booted
+                listener._add_booted_evt(True)
+
+        listener.request_to_node("REBOOT", cb,
+                                 dict(nodes_per_ip={node.ip: node}))
+        return True
 
     def _mask_valid_boot_timeout(self):
         # the node should not be booted yet
@@ -554,7 +637,7 @@ class NodeNetServiceManager(object):
         for node in nodes:
             listener = self._listeners_per_ip.get(node.ip)
             if listener is None:
-                self._node_request_cb(env, node, "Node is not booted yet")
+                self._node_request_cb(env, node, MSG_NOT_BOOTED_YET)
             else:
                 listener.request_to_node(req, self._node_request_cb, env)
 
