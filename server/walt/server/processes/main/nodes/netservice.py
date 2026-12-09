@@ -44,6 +44,7 @@ class NodeNetServiceListener:
         self.manager = manager
         self.sock_file = sock_file
         self.sock_files_per_ip = sock_files_per_ip
+        self.listeners_per_ip = listeners_per_ip
         self.node_ip, _ = self.sock_file.getpeername()
         self.sock_files_per_ip[self.node_ip] = self.sock_file
         self.sock_file.write(b'OK\n')
@@ -119,6 +120,11 @@ class NodeNetServiceListener:
         return False  # we should be removed from the event loop
 
     def close(self):
+        # forget this listener, unless the node reconnected meanwhile
+        # (otherwise requests to the node would be sent to this closed
+        # connection instead of being answered "Node is not booted yet")
+        if self.listeners_per_ip.get(self.node_ip) is self:
+            del self.listeners_per_ip[self.node_ip]
         if self.sock_file:
             if self.sock_files_per_ip.get(self.node_ip) is self.sock_file:
                 del self.sock_files_per_ip[self.node_ip]

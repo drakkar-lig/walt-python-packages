@@ -154,8 +154,9 @@ class Platform:
         self.mgr = ns.NodeNetServiceManager(FakeTCPServer(),
                                             self.nodes_manager)
         self.nodes_manager.netservice = self.mgr
-        self.sock_files_per_ip = {}
-        self.listeners_per_ip = {}
+        # the dicts the manager registers with the tcp server
+        self.sock_files_per_ip = self.mgr._sock_files_per_ip
+        self.listeners_per_ip = self.mgr._listeners_per_ip
         rows = [(mac, DEFAULT_TIMEOUT, DEFAULT_RETRIES, DEFAULT_RETRIES,
                  "startup", T0, None) for ip, mac in NODES.values()]
         self.mgr._record_boot_info(object_recarray(rows, (
@@ -170,10 +171,22 @@ class Platform:
                 self.sock_files_per_ip, self.listeners_per_ip)
 
     def disconnect(self, listener, detection_ts=None):
-        """The event loop detects the loss of a connection."""
+        """The event loop detects the loss of a connection, then
+           closes the listener."""
         if detection_ts is None:
             detection_ts = self.clock()
         assert listener.handle_event(detection_ts) is False
+        listener.close()
+
+    def request(self, name, req="REBOOT"):
+        """Send a request to a node, return {result_msg: node_names}."""
+        results = {}
+
+        def cb(res):
+            results.update({msg: [n.name for n in nodes]
+                            for msg, nodes in res.items()})
+        self.mgr.node_request([Node(name)], req, cb, {})
+        return results
 
     def down(self, *names, **details):
         self.mgr.change_nodes_bootup_status(
@@ -467,3 +480,28 @@ def test_lost_node_is_rebooted_after_timeout(platform, clock):
     assert platform.nodes_manager.reboots == [
             (("rpi",), "bootup timeout", False)]
     assert platform.remaining_retries("rpi") == DEFAULT_RETRIES - 1
+
+
+# -- requests to nodes -----------------------------------------------------
+
+def test_request_is_sent_to_connected_node(platform):
+    listener = platform.connect("rpi")
+    assert platform.request("rpi") == {}   # waiting for the node's answer
+    assert listener.sock_file.written[-1] == b"REBOOT\n"
+
+
+def test_request_after_lost_connection(platform):
+    # the node rebooted, but did not reconnect yet: the request must not
+    # be sent to the closed connection
+    platform.disconnect(platform.connect("rpi"))
+    assert platform.request("rpi") == {"Node is not booted yet": ["rpi"]}
+
+
+def test_request_after_reconnection(platform):
+    # the old connection is detected as lost after the node reconnected:
+    # closing it must not forget the new one
+    old = platform.connect("rpi")
+    new = platform.connect("rpi")
+    platform.disconnect(old)
+    assert platform.request("rpi") == {}
+    assert new.sock_file.written[-1] == b"REBOOT\n"
