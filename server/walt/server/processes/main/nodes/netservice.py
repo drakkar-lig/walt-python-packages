@@ -7,6 +7,14 @@ from time import time
 
 from walt.common.tcp import Requests
 
+# Coding rule: avoid python loops over nodes in this module, delegate this
+# work to numpy (masks, np.isin(), np_lookup()...) or to C builtins (e.g.,
+# map() with dict.pop or operator.attrgetter).
+# The code must scale to many nodes, and the server may be traced with
+# trackexec (even in production, cf. "walt help show trackexec"): it
+# records each python instruction, so a loop over nodes induces a
+# significant amount of logging and logging time.
+
 # On bootup, WalT nodes open a tcp connection to the server.
 # It allows two things:
 # 1- It allows the server to know the node is booted, and
