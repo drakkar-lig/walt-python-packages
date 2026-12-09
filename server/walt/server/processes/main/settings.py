@@ -21,6 +21,11 @@ from walt.server.processes.main.nodes.powersave import (
     NODE_DEFAULT_POWERSAVE_TIMEOUT,
 )
 from walt.server.tools import ip_in_walt_network, np_record_to_dict, get_server_ip
+from walt.server.vpn.features import (
+        VPN_LINK_DEFAULT,
+        VPN_LINKS,
+        get_missing_vpn_features,
+)
 
 PPRINT_NONE = "<unspecified>"
 NODE_DEFAULT_BOOT_MODE = "network-volatile"
@@ -176,6 +181,24 @@ class SettingsManager:
                 "value-check": self.correct_expose_value,
                 "default": "none",
             },
+            "vpn.link": {
+                "category": "vpn-nodes",
+                "value-check": self.correct_vpn_link,
+                "default": VPN_LINK_DEFAULT,
+            },
+            "vpn.wifi.ssid": {
+                "category": "vpn-nodes",
+                "value-check": self.correct_wifi_ssid,
+                "default": None,
+            },
+            "vpn.wifi.psk": {
+                "category": "vpn-nodes",
+                "value-check": self.correct_wifi_psk,
+                "default": None,
+                # every walt user can read the config of nodes
+                "pretty_print": lambda s: (PPRINT_NONE if s is None
+                                           else "<hidden>"),
+            },
             "powersave.timeout": {
                 "category": "nodes",
                 "value-check": self.correct_powersave_timeout_value,
@@ -194,6 +217,8 @@ class SettingsManager:
                  defaults={}, priority=3, labels=("Node", "Nodes")),
             "virtual-nodes": dict(mask=self.mask_virtual_nodes, settings={},
                  defaults={}, priority=4, labels=("Virtual node", "Virtual nodes")),
+            "vpn-nodes": dict(mask=self.mask_vpn_nodes, settings={},
+                 defaults={}, priority=4, labels=("Node", "Nodes")),
             "unknown-devices": dict(mask=self.mask_unknown_devices, settings={},
                  defaults={}, priority=3, labels=("Unknown device", "Unknown devices")),
             "switches": dict(mask=self.mask_switches, settings={},
@@ -435,6 +460,58 @@ class SettingsManager:
             return False
         return True
 
+    def correct_vpn_link(
+        self, requester, device_infos, setting_name, setting_value, all_settings
+    ):
+        if setting_value not in VPN_LINKS:
+            requester.stderr.write(
+                "Failed: value of setting 'vpn.link' should be one of:\n"
+                + "".join(f"- {link}\n" for link in VPN_LINKS)
+            )
+            return False
+        if setting_value == "ethernet":
+            return True
+        # vpn.link=wifi: the wifi credentials must be set (in this command
+        # or previously), and the image of the nodes must support the
+        # VPN boot over wifi
+        for di in device_infos:
+            for name in ("vpn.wifi.ssid", "vpn.wifi.psk"):
+                if name not in all_settings and di.conf.get(name) is None:
+                    requester.stderr.write(
+                        f"Failed: setting '{name}' of node {di.name} is not"
+                        " defined, it is required with 'vpn.link=wifi'.\n")
+                    return False
+            image = self.server.images.store[di.image]
+            missing = get_missing_vpn_features(setting_value, image.labels)
+            if len(missing) > 0:
+                requester.stderr.write(
+                    f"Failed: the image of node {di.name} does not support"
+                    " VPN boot over wifi (missing VPN feature(s): "
+                    + ", ".join(missing) + ").\n")
+                return False
+        return True
+
+    def correct_wifi_ssid(
+        self, requester, device_infos, setting_name, setting_value, all_settings
+    ):
+        if not 1 <= len(setting_value.encode()) <= 32:
+            requester.stderr.write(
+                "Failed: a wifi SSID must have from 1 to 32 bytes.\n")
+            return False
+        return True
+
+    def correct_wifi_psk(
+        self, requester, device_infos, setting_name, setting_value, all_settings
+    ):
+        # WPA passphrase (WPA-PSK networks)
+        if not (8 <= len(setting_value) <= 63 and setting_value.isascii()
+                and setting_value.isprintable()):
+            requester.stderr.write(
+                "Failed: a wifi passphrase must have from 8 to 63 printable"
+                " ASCII characters.\n")
+            return False
+        return True
+
     def correct_networks_value(
         self, requester, device_infos, setting_name, setting_value, all_settings
     ):
@@ -525,6 +602,23 @@ class SettingsManager:
                 "Failed: %s is(are) not a() switch(switches),"
                 f" so '{setting_name}' setting cannot be applied.\n",
                 not_switches,
+                None,
+                "Device",
+                "Devices",
+            )
+            requester.stderr.write(msg)
+        return mask
+
+    def mask_vpn_nodes(self, requester, device_infos, setting_name):
+        # VPN-capable nodes (Raspberry Pi 5 boards)
+        mask = (device_infos.type == 'node') & (device_infos.model == 'rpi-5-b')
+        if requester is not None and not np.all(mask):
+            not_vpn_nodes = device_infos.name[~mask]
+            msg = format_sentence(
+                "Failed: %s does(do) not support the '"
+                + setting_name
+                + "' setting (only rpi-5-b nodes do).\n",
+                not_vpn_nodes,
                 None,
                 "Device",
                 "Devices",
@@ -737,6 +831,9 @@ class SettingsManager:
                 db_settings[setting_name] = setting_value
                 should_reboot_devices = True
                 should_update_exports = True
+            elif setting_name in ("vpn.link", "vpn.wifi.ssid", "vpn.wifi.psk"):
+                # the node updates its EEPROM at next boot
+                should_reboot_devices = True
             elif setting_name == "powersave.timeout":
                 timeout = setting_value
                 if timeout == "none":

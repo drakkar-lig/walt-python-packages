@@ -23,6 +23,7 @@ from walt.server.const import (
 )
 from walt.server.sshkeys import get_node_authorized_keys, get_node_host_key_files
 from walt.server.tools import get_server_ip
+from walt.server.vpn.features import parse_vpn_features
 
 # List scripts to be installed on the image and indicate
 # * if they contain template parameters that should be updated
@@ -225,16 +226,8 @@ def get_image_info(image_id):
     return info["Size"] // 1024, {} if labels is None else labels
 
 
-# VPN features of an image (e.g., "sd-cache"), declared by the label
-# walt.vpn.features (comma-separated list; no label means no feature).
-# See vpn-boot.md, section 6.
-VPN_FEATURES_LABEL = "walt.vpn.features"
+# VPN features of an image (see vpn/features.py and vpn-boot.md, section 6)
 VPN_FEATURES_FILE = "boot/rpi-5-b/walt-vpn-features"
-
-
-def parse_vpn_features(labels):
-    features = labels.get(VPN_FEATURES_LABEL, "").split(",")
-    return [f.strip() for f in features if f.strip() != ""]
 
 
 def update_vpn_features(mount_path, labels):

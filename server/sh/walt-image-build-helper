@@ -22,6 +22,7 @@ caller_type=""
 has_with_node=0
 dockerfile=""
 target=""
+check_opts=()
 
 while [ ! -z "$1" ]
 do
@@ -77,6 +78,11 @@ do
             ;;
         "--target")
             target="$2"
+            shift 2
+            ;;
+        "--required-models"|"--required-vpn-links")
+            # when replacing an image in use: what its nodes need
+            check_opts+=("$1" "$2")
             shift 2
             ;;
         *)
@@ -398,13 +404,31 @@ build_image() {
     fi
 }
 
+save_previous_image() {
+    # if the build replaces an image, save its ID to restore it on failure
+    prev_image_id=$(podman image inspect --format '{{.Id}}' \
+                        "docker.io/$image_fullname" 2>/dev/null) || true
+}
+
 verify_image() {
     echo "** Verifying the image"
-    walt-image-check "docker.io/$image_fullname"
+    if ! walt-image-check "${check_opts[@]}" "docker.io/$image_fullname"
+    then
+        if [ ! -z "$prev_image_id" ]
+        then
+            failed_image_id=$(podman image inspect --format '{{.Id}}' \
+                                "docker.io/$image_fullname")
+            podman tag "$prev_image_id" "docker.io/$image_fullname"
+            podman rmi "$failed_image_id" >/dev/null || true
+            echo "The previous image $image_fullname was restored." >&2
+        fi
+        exit 1
+    fi
 }
 
 mkdir "$tmp_dir/helper-workdir"
 cd "$tmp_dir/helper-workdir"
+save_previous_image
 if [ "$mode" = "url" ]
 then
     clone_from_url

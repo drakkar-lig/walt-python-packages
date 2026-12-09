@@ -74,6 +74,51 @@ define_test "walt vpn enrollment" as {
     rm -rf $tmpdir
 }
 
+define_test "walt vpn node-conf/wifi (other networks denied)" as {
+    # a fake rpi-5-b node with wifi settings (set in the database, since
+    # "walt node config" would check the VPN features of its image)
+    dev_name="fake-rpi5b-$$"
+    info=$(create_fake_device "$dev_name" "node" "rpi-5-b")
+    dev_ip=$(echo "$info" | grep "^ip:" | awk '{print $2}')
+    conf='{"vpn.link": "wifi", "vpn.wifi.ssid": "IEEE", "vpn.wifi.psk": "password"}'
+    psql --no-psqlrc walt -q -c \
+        "update devices set conf = conf || '$conf' where name = '$dev_name';"
+    # PSK derived from the passphrase (test vector of IEEE 802.11i)
+    psk="f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"
+
+    # the node itself gets its wifi settings (fake_requester_ip is only
+    # accepted from the walt-net IP of the server)
+    wifi_conf="$(do_curl "$dev_ip" "node-conf/wifi")"
+    if [ "$wifi_conf" != "49454545 $psk" ]
+    then
+        echo "unexpected wifi settings for the node: '$wifi_conf'" >&2
+        walt device forget "$dev_name"
+        return 1
+    fi
+
+    # requests from other networks are denied, even with fake_requester_ip:
+    # loopback and the other IPs of the server (e.g. the IP a VPN HTTP
+    # entrypoint or a client from internet reaches)
+    other_ips="127.0.0.1 $(ip -4 route get 1.1.1.1 2>/dev/null | \
+                           sed -n 's/.* src \([^ ]*\).*/\1/p')"
+    for ip in $other_ips
+    do
+        for query in "" "?fake_requester_ip=$dev_ip"
+        do
+            url="http://$ip/walt-vpn/node-conf/wifi$query"
+            if out="$(curl -sS --fail-with-body "$url" 2>&1)" || \
+               echo "$out" | grep -q "$psk"
+            then
+                echo "request not denied: $url" >&2
+                walt device forget "$dev_name"
+                return 1
+            fi
+        done
+    done
+
+    walt device forget "$dev_name"
+}
+
 define_test "walt-vpn-admin ssh-ep-setup" as {
     tmpdir=$(mktemp -d)
     cd "$tmpdir"

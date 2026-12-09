@@ -9,6 +9,7 @@ from pathlib import Path
 from subprocess import run
 from walt.common.tools import do
 from walt.server import conf
+from walt.server.vpn.features import VPN_LINK_DEFAULT, get_wifi_psk_hex
 from walt.server.vpn.const import (
         VPN_CA_KEY,
         VPN_SERVER_KRL,
@@ -91,7 +92,7 @@ class VPNManager:
 
     def get_vpn_node_info(self, ip):
         db_rows = self.server.db.execute(
-                """SELECT d.mac, vn.vpnmac, va.pubkeycert
+                """SELECT d.mac, d.conf, vn.vpnmac, va.pubkeycert
                    FROM devices d, nodes n
                    LEFT JOIN vpnnodes vn on vn.mac = n.mac
                    LEFT JOIN vpnauth va on va.vpnmac = vn.vpnmac
@@ -169,6 +170,27 @@ class VPNManager:
 
     def get_vpn_mac(self, node_ip):
         return self.get_vpn_node_property(node_ip, "vpnmac")
+
+    def get_vpn_link(self, node_ip):
+        vpn_node = self.get_vpn_node_info(node_ip)
+        if vpn_node is None:
+            return {"status": "KO", "error_msg": "Invalid request."}
+        vpn_link = vpn_node.conf.get("vpn.link", VPN_LINK_DEFAULT)
+        return {"status": "OK", "response_text": vpn_link}
+
+    def get_wifi_conf(self, node_ip):
+        # "<ssid> <psk>" in hexadecimal (psk: WPA key derived from the
+        # passphrase), or an empty string if the node does not use wifi
+        vpn_node = self.get_vpn_node_info(node_ip)
+        if vpn_node is None:
+            return {"status": "KO", "error_msg": "Invalid request."}
+        conf = vpn_node.conf
+        if conf.get("vpn.link", VPN_LINK_DEFAULT) != "wifi":
+            return {"status": "OK", "response_text": ""}
+        ssid, passphrase = conf["vpn.wifi.ssid"], conf["vpn.wifi.psk"]
+        psk_hex = get_wifi_psk_hex(ssid, passphrase)
+        return {"status": "OK",
+                "response_text": f"{ssid.encode().hex()} {psk_hex}"}
 
     def get_mac_from_vpn_mac(self, vpnmac):
         db_row = self.server.db.select_unique("vpnnodes", vpnmac=vpnmac)

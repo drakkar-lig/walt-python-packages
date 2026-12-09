@@ -1,6 +1,7 @@
 """Unit tests of the VPN features of images (label walt.vpn.features),
 written in the boot files of Raspberry Pi 5 images at mount time."""
-from walt.server.mount.setup import parse_vpn_features, update_vpn_features
+from walt.server.mount.setup import update_vpn_features
+from walt.server.vpn.features import parse_vpn_features
 
 
 def test_parse_vpn_features():

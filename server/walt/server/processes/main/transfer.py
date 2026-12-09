@@ -357,6 +357,17 @@ class NodeTarReceiver(ParallelProcessSocketListener):
         return ssh_wrap_cmd(TarReceiveCommand(**params), **params)
 
 
+def get_build_check_options(params):
+    # when the build replaces an image in use, walt-image-build-helper
+    # verifies that the new image is compatible with the nodes booting it
+    options = []
+    for name in ("required_models", "required_vpn_links"):
+        value = params.get(name, "")
+        if len(value) > 0:
+            options += ["--" + name.replace("_", "-"), value]
+    return options
+
+
 IMAGE_BUILD_TAR_RECEIVER_COMMAND = """\
 walt-annotate-cmd --mode pickle4 \
     walt-image-build-helper \
@@ -380,6 +391,8 @@ class ImageBuildTarReceiver(ParallelProcessSocketListener):
         target = params.get("target")
         if target is not None:
             other_options+=f' --target "{target}"'
+        for option in get_build_check_options(params):
+            other_options+=f' "{option}"'
         if "caller" not in params:
             params["caller"] = "client"
         params.update(other_options=other_options)

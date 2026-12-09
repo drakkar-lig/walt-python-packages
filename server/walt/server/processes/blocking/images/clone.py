@@ -15,6 +15,7 @@ from walt.server.tools import (
     get_clone_url_locations,
     get_temp_image_fullname,
 )
+from walt.server.vpn.features import get_vpn_links_issue
 
 if typing.TYPE_CHECKING:
     from walt.server.processes.main.server import Server
@@ -58,7 +59,10 @@ Sorry, cannot proceed. There is an image with the same name in your
 working set. Overriding it is not allowed because it is currently
 in use, and the target image is not compatible with %s.
 """
-
+MSG_INCOMPATIBLE_VPN = """\
+Sorry, cannot proceed. There is an image with the same name in your
+working set. This image %s
+"""
 
 # Subroutines
 # -----------
@@ -170,9 +174,15 @@ def verify_overwrite(
         return False
 
 
-# check possible compatibility issue regarding node models
+# check possible compatibility issue regarding node models and VPN links
 def verify_compatibility_issue(
-    image_store, requester, ws_image_fullname, target_node_models, nodes_manager, **args
+    image_store,
+    requester,
+    ws_image_fullname,
+    target_node_models,
+    target_labels,
+    nodes_manager,
+    **args,
 ):
     ws_image = image_store[ws_image_fullname]
     if not ws_image.in_use():
@@ -191,6 +201,11 @@ def verify_compatibility_issue(
             "node models",
         )
         requester.stderr.write(sentence)
+        return False  # give up
+    vpn_links = nodes_manager.get_vpn_links_using_image(ws_image_fullname)
+    issue = get_vpn_links_issue(vpn_links, target_labels)
+    if issue is not None:
+        requester.stderr.write(MSG_INCOMPATIBLE_VPN % issue)
         return False  # give up
 
 
@@ -420,6 +435,7 @@ def perform_clone(requester, clonable_link, image_store, force, image_name, **kw
         saved_images={},
         clonable_link=clonable_link,
         target_node_models=target_node_models,
+        target_labels=labels,
         **kwargs,
     )
 

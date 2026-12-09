@@ -65,6 +65,10 @@ class PropertyListener(BaseUnixSocketListener):
     def run(self, s, peer_addr, property_id, node_ip=None):
         if property_id == "node.vpn.mac":
             result = self.server.vpn.get_vpn_mac(node_ip)
+        elif property_id == "node.vpn.link":
+            result = self.server.vpn.get_vpn_link(node_ip)
+        elif property_id == "node.wifi":
+            result = self.server.vpn.get_wifi_conf(node_ip)
         elif property_id == "server.vpn.ssh-entrypoint":
             result = self.get_entrypoint_property("ssh")
         elif property_id == "server.vpn.http-entrypoint":

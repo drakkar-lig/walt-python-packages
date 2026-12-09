@@ -32,6 +32,7 @@ from walt.server.processes.main.nodes.netservice import (
         NODE_MIN_BOOT_TIMEOUT
 )
 from walt.server.processes.main.nodes.wait import WaitInfo
+from walt.server.vpn.features import VPN_LINK_DEFAULT
 from walt.server.workflow import Workflow
 from walt.server.tools import get_server_ip, get_walt_subnet, ip
 
@@ -341,6 +342,14 @@ class NodesManager(object):
 
     def get_node_models_using_image(self, image_fullname):
         return set(node.model for node in self.db.select("nodes", image=image_fullname))
+
+    def get_vpn_links_using_image(self, image_fullname):
+        db_result = self.db.execute("""
+            SELECT DISTINCT COALESCE(d.conf->>'vpn.link', %s) as vpn_link
+            FROM devices d, nodes n
+            WHERE d.mac = n.mac AND n.image = %s;""",
+            (VPN_LINK_DEFAULT, image_fullname))
+        return set(db_result.vpn_link)
 
     def reboot_node_set(self, requester, task, node_set, hard_only, reboot_cause):
         nodes = self.parse_node_set(requester, node_set)

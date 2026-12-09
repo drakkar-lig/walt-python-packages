@@ -271,6 +271,34 @@ from), and the server or network should be back soon. Other failures (no
 card, failed copy after an HTTP boot...) are logged, and the node continues
 booting.
 
+### VPN over Wi-Fi
+
+The firmware can only HTTP-boot over ethernet. A node configured with the
+node setting `vpn.link=wifi` (and `vpn.wifi.ssid`, `vpn.wifi.psk`) boots
+from its SD card copy of the boot files, then its initramfs connects to the
+Wi-Fi network instead of using ethernet, and opens the VPN tunnel over it:
+
+- the enrollment script reads the link at `/walt-vpn/node-conf/vpn-link` and
+  the Wi-Fi settings at `/walt-vpn/node-conf/wifi` (`<ssid> <psk>`, in
+  hexadecimal; the PSK is the WPA key derived from the passphrase, so the
+  passphrase itself is not stored on the node). Like the other
+  `node-conf` routes, they answer the node itself only (identified by the
+  IP address of the request, in the walt-net). It writes them in the EEPROM
+  (`WALT_VPN_LINK=wifi`, `WALT_VPN_WIFI_SSID`, `WALT_VPN_WIFI_PSK`); these
+  variables are absent for nodes using ethernet;
+- the initramfs only uses the configured link (no fallback to ethernet), and
+  the Wi-Fi client (`wpa_supplicant`) and its DHCP client keep running after
+  the switch to the OS, which must not reconfigure `wlan0`;
+- booting over Wi-Fi requires the VPN features `sd-cache` and `wifi-boot`
+  (section 6): `walt node boot` refuses an image lacking them, and so does
+  `walt node config` for `vpn.link=wifi`. `walt image clone`,
+  `walt image build` and `walt advanced set-free-nodes-image` also refuse
+  to replace the image of such a node with an image lacking them (a
+  refused `walt image build` restores the previous image). Over Wi-Fi, the
+  initramfs never empties the SD card, since the node could no longer
+  boot: if the image the node should boot lacks these features, or if a
+  download fails, the node keeps the card and retries later.
+
 
 ## 6. What the OS image must provide
 
@@ -323,8 +351,9 @@ contributes:
   `LABEL walt.vpn.features="sd-cache"` in its `Dockerfile`), listing the
   optional VPN features its boot procedure supports (comma-separated; no
   label means no optional feature, VPN boot over the wired network being the
-  baseline). Currently, the only feature is `sd-cache` (the initramfs manages
-  the SD card cache). When it mounts an image, the server writes these
+  baseline). The features are `sd-cache` (the initramfs manages the SD card
+  cache) and `wifi-boot` (the initramfs can connect over Wi-Fi, section 5).
+  When it mounts an image, the server writes these
   features in `<image>:/boot/rpi-5-b/walt-vpn-features` (one per line, empty
   file if none), so that the initramfs of a node can check the features of
   the image the node should boot. Since images inherit the labels of the

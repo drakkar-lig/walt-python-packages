@@ -22,7 +22,11 @@ set -e
 # * boot order: SD card (copy of the boot files, see the initramfs of the
 #   image), then HTTP boot;
 # * WALT_VPN_BOOT_MODE=enforced: read by the initramfs of images built
-#   before WalT v11 (which also had a "permissive" mode).
+#   before WalT v11 (which also had a "permissive" mode);
+# * for nodes reaching the network over wifi (node setting vpn.link=wifi):
+#   WALT_VPN_LINK=wifi, and the SSID and WPA key of the wifi network
+#   (WALT_VPN_WIFI_SSID and WALT_VPN_WIFI_PSK, in hexadecimal). These
+#   variables are omitted for nodes using ethernet.
 BOOT_ORDER="0xf71"
 SIGNED_BOOT="1"
 VPN_BOOT_MODE="enforced"
@@ -149,9 +153,23 @@ cur_boot_mode="$(read_eeprom_variable WALT_VPN_BOOT_MODE)"
 cur_boot_order="$(read_eeprom_variable BOOT_ORDER)"
 cur_signed_boot="$(read_eeprom_variable SIGNED_BOOT)"
 cur_vpn_mac="$(read_eeprom_variable WALT_VPN_MAC)"
+cur_vpn_link="$(read_eeprom_variable WALT_VPN_LINK)"
+cur_wifi_ssid="$(read_eeprom_variable WALT_VPN_WIFI_SSID)"
+cur_wifi_psk="$(read_eeprom_variable WALT_VPN_WIFI_PSK)"
 ssh_entrypoint="$(do_curl "node-conf/ssh-entrypoint")"
 http_entrypoint="$(do_curl "node-conf/http-entrypoint")"
 vpn_mac="$(do_curl "node-conf/vpn-mac")"
+vpn_link="$(do_curl "node-conf/vpn-link")"
+if [ "$vpn_link" = "wifi" ]
+then
+    set -- $(do_curl "node-conf/wifi")    # "<ssid> <psk>"
+    wifi_ssid="$1"
+    wifi_psk="$2"
+else
+    vpn_link=""     # ethernet: no EEPROM variable
+    wifi_ssid=""
+    wifi_psk=""
+fi
 
 if [ "$ssh_entrypoint" = "" -o \
      "$http_entrypoint" = "" ]
@@ -165,7 +183,10 @@ if [ "$cur_ssh_entrypoint" = "$ssh_entrypoint" -a \
      "$cur_boot_mode" = "$VPN_BOOT_MODE" -a \
      "$cur_boot_order" = "$BOOT_ORDER" -a \
      "$cur_signed_boot" = "$SIGNED_BOOT" -a \
-     "$cur_vpn_mac" = "$vpn_mac" ]
+     "$cur_vpn_mac" = "$vpn_mac" -a \
+     "$cur_vpn_link" = "$vpn_link" -a \
+     "$cur_wifi_ssid" = "$wifi_ssid" -a \
+     "$cur_wifi_psk" = "$wifi_psk" ]
 then
     echo "Already up-to-date. Exiting."
     exit 0
@@ -252,6 +273,14 @@ WALT_VPN_ENTRYPOINT=${ssh_entrypoint}
 WALT_VPN_BOOT_MODE=${VPN_BOOT_MODE}
 WALT_VPN_CREDS=${vpn_creds}
 EOF
+if [ "$vpn_link" = "wifi" ]
+then
+    cat >> "bootconf.txt" << EOF
+WALT_VPN_LINK=${vpn_link}
+WALT_VPN_WIFI_SSID=${wifi_ssid}
+WALT_VPN_WIFI_PSK=${wifi_psk}
+EOF
+fi
 base_eeprom="$(rpi-eeprom-update -l)"
 rpi-eeprom-config -c bootconf.txt -p public.pem -o pieeprom.bin "$base_eeprom"
 

@@ -112,5 +112,27 @@ through a network with limited data (a mobile network). To set it up:
 Use a dedicated SD card: do not leave in the node the SD card used for
 updating the EEPROM of boards (`rpi-5-sd-recovery.tar.gz`).
 
+
+## VPN nodes connected over Wi-Fi
+
+A VPN node can reach the network over Wi-Fi instead of an ethernet cable,
+for places with no ethernet plug. To set it up:
+1. Insert a SD card prepared for the SD card cache (see above): the
+   firmware of the board cannot boot over Wi-Fi, so the node boots from
+   this copy of its boot files
+2. Connect the node to the WalT network with an ethernet cable, and boot
+   it with an OS image supporting Wi-Fi (e.g., `rpi64-openwrt`)
+3. Configure the Wi-Fi network (WPA-PSK) the node should use:
+   `walt node config <node> vpn.link=wifi vpn.wifi.ssid=<ssid> vpn.wifi.psk=<passphrase>`
+4. Reboot the node twice (`walt node reboot <node>`): first to save these
+   settings in the node, then to boot over Wi-Fi and fill the SD card
+5. Disconnect the ethernet cable and deploy the node (with a power supply)
+
+The node then only boots OS images supporting Wi-Fi: `walt node boot`
+refuses the others, and `walt image clone` and `walt image build` refuse
+to replace the image the node boots with one of them. Changing the Wi-Fi
+settings of a remote node is risky: if the node cannot connect with the
+new ones, someone has to go and reconnect it with an ethernet cable.
+
 See [`walt help show vpn-boot`](vpn-boot.md) for more
 technical details about the VPN boot.

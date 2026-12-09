@@ -325,6 +325,14 @@ def run_web_server():
     def serve_vpn_mac():
         return get_property_value("node.vpn.mac", node_ip=requester_ip())
 
+    @app.route("/walt-vpn/node-conf/vpn-link")
+    def serve_vpn_link():
+        return get_property_value("node.vpn.link", node_ip=requester_ip())
+
+    @app.route("/walt-vpn/node-conf/wifi")
+    def serve_wifi_conf():
+        return get_property_value("node.wifi", node_ip=requester_ip())
+
     @app.route("/walt-vpn/node-conf/ssh-entrypoint")
     def serve_ssh_entrypoint():
         return get_property_value("server.vpn.ssh-entrypoint")

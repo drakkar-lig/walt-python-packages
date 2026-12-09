@@ -9,7 +9,10 @@ import numpy as np
 from walt.common.netsetup import NetSetup
 from walt.server.const import SSH_NODE_COMMAND
 from walt.server.workflow import Workflow
-from walt.server.processes.main.transfer import format_node_diff_dump_command
+from walt.server.processes.main.transfer import (
+    format_node_diff_dump_command,
+    get_build_check_options,
+)
 from walt.server.processes.main.nodes.reboot import wf_reboot_nodes
 
 
@@ -93,6 +96,8 @@ class ImageBuildSession(object):
             options += f' --dockerfile "{dockerfile}"'
         if target is not None:
             options += f' --target "{target}"'
+        for option in get_build_check_options(self.info):
+            options += f' "{option}"'
         cmd = (f"walt-image-build-helper {options} "
                f"{username} {self.image_fullname}")
         self._run_image_build_from_cmd(requester, task, cmd)
@@ -112,6 +117,7 @@ class ImageBuildSession(object):
                                        str(self.session_id),
                                        "--caller",
                                        self._caller,
+                                       *get_build_check_options(self.info),
                                        "--from-node-diff",
                                        node_diff_dump_cmd,
                                        node.image,

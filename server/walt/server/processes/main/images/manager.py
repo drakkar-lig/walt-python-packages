@@ -24,6 +24,11 @@ from walt.server.processes.main.images.webapi import web_api_list_images
 from walt.server.processes.main.nodes.reboot import wf_reboot_nodes
 from walt.server.tools import get_temp_image_fullname
 from walt.server.workflow import Workflow
+from walt.server.vpn.features import (
+    VPN_LINK_DEFAULT,
+    get_missing_vpn_features,
+    get_vpn_links_issue,
+)
 
 if typing.TYPE_CHECKING:
     from walt.server.processes.main.server import Server
@@ -148,6 +153,8 @@ class NodeImageManager:
                     requester, nodes, image_name_or_keyword)
         if not valid:
             return False
+        if not self._check_vpn_features(requester, nodes, image_per_node_name):
+            return False
         ignored_names = set()
         image_fullnames = {}
         for node in nodes:
@@ -203,6 +210,21 @@ class NodeImageManager:
                           message = message)
             wf.run()
             return True
+        return True
+
+    def _check_vpn_features(self, requester, nodes, image_per_node_name):
+        # the image must support the VPN link of the node (e.g. wifi)
+        for node in nodes:
+            vpn_link = node.conf.get("vpn.link", VPN_LINK_DEFAULT)
+            image = self.store[image_per_node_name[node.name]]
+            missing = get_missing_vpn_features(vpn_link, image.labels)
+            if len(missing) > 0:
+                requester.stderr.write(
+                    f"Failed: node {node.name} boots over {vpn_link}"
+                    f" (setting vpn.link), and image {image.name} does not"
+                    f" support it (missing VPN feature(s): "
+                    + ", ".join(missing) + ").\n")
+                return False
         return True
 
     def _analyse_set_image_keyword(self, requester, nodes, keyword):
@@ -264,8 +286,18 @@ class NodeImageManager:
                 )
                 return False
             src_image_fullname = image.fullname
-        # associate the image to free nodes
+        # free nodes using a VPN link must still be able to boot
         free_image = self.store.get_free_image_fullname(node_model)
+        if src_image_fullname in self.store:
+            vpn_links = self.server.nodes.get_vpn_links_using_image(free_image)
+            issue = get_vpn_links_issue(
+                    vpn_links, self.store[src_image_fullname].labels)
+            if issue is not None:
+                requester.stderr.write(
+                    f"Sorry, cannot use '{image_name_or_default}' for free"
+                    f" nodes: the image of free nodes {issue}\n")
+                return False
+        # associate the image to free nodes
         requester.stdout.write(
             f"Tagging '{src_image_fullname}' as '{free_image}'.\n"
         )
@@ -351,6 +383,15 @@ class NodeImageManager:
         if image_overwrite and info.get("force", False) is False:
             msg = self.store.get_image_overwrite_warning(image_fullname)
             requester.stderr.write(msg)
+        if image_overwrite:
+            # the new image must be compatible with the nodes booting it
+            nodes = self.server.nodes
+            info.update(
+                required_models=",".join(sorted(
+                    nodes.get_node_models_using_image(image_fullname))),
+                required_vpn_links=",".join(sorted(
+                    nodes.get_vpn_links_using_image(image_fullname))),
+            )
         session = ImageBuildSession(
                 self.server, image_fullname, image_overwrite,
                 username=username,
