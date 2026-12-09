@@ -21,13 +21,21 @@ preserved across reboots. See [`walt help show slash-persist`](slash-persist.md)
 The command `walt node reboot <node>` (or `walt node reboot <node-set>`) allows to reboot a node (or a set
 of nodes).
 
-This command first tries a "soft-reboot", i.e., sends a REBOOT request on TCP port 12346 of the node.
+This command first tries a "soft-reboot", i.e., sends a REBOOT request to the node, through the
+connection the node opens to the server at the end of its bootup.
 If the node fails to acknowledge the request, a "hard-reboot" is done if possible, or an error is printed.
 
 Hard-rebooting a virtual node consists of killing the virtual machine process, and is always possible.
 Hard-rebooting physical nodes is possible when they are powered with Power-Over-Ethernet and config option
 `poe.reboots` is enabled on the switch (cf. [`walt help show device-config`](device-config.md)). If not,
 an error is printed.
+
+However, if the node is still booting (it did not open its connection to the server yet) and cannot be
+hard-rebooted, the server reboots it when its bootup completes, provided this happens within its boot
+timeout (option `boot.timeout`, cf. [`walt help show device-config`](device-config.md); 180 seconds if
+disabled). This ensures the node boots its current configuration. For instance, when `walt node boot`
+selects another OS image while the node is booting, the node may be booting the previous one.
+The same applies to the other commands which reboot nodes.
 
 It is possible to force a "hard-reboot", without trying a "soft-reboot" first, by using option `--hard`.
 This can be useful if ever the "soft-reboot" is not enough (e.g., power-cycling the whole raspberry pi

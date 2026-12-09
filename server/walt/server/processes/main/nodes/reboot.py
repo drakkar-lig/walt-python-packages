@@ -4,6 +4,7 @@ from collections import defaultdict
 from time import time
 
 from walt.common.formatting import format_sentence_about_nodes
+from walt.server.processes.main.nodes.netservice import MSG_NOT_BOOTED_YET
 from walt.server.workflow import Workflow
 
 POE_REBOOT_DELAY = 2  # seconds
@@ -37,6 +38,7 @@ def wf_reboot_nodes(wf, requester, server, nodes, hard_only,
             wf_soft_reboot_nodes,
             wf_hard_reboot_virtual_nodes,
             wf_hard_reboot_nodes,
+            wf_defer_reboots,
             wf_reply_requester,
     ])
     # start process
@@ -225,11 +227,30 @@ def wf_poe_after_poweron(wf, nodes_manager,
     wf.next()
 
 
+def wf_defer_reboots(wf, nodes, nodes_manager, softreboot_errors,
+                     hardreboot_errors, reboot_cause, **env):
+    # nodes which are still booting, and could not be hard-rebooted:
+    # reboot them when their bootup completes
+    deferred = nodes[:0]  # empty for now
+    if len(hardreboot_errors) > 0:
+        soft_errors = np.vectorize(softreboot_errors.get, otypes="O")(
+                nodes.name, None)
+        mask = (soft_errors == MSG_NOT_BOOTED_YET.lower())
+        mask &= np.isin(nodes.name, list(hardreboot_errors))
+        if mask.any():
+            deferred = nodes[mask]
+            nodes_manager.netservices.defer_reboot(deferred, reboot_cause)
+            list(map(hardreboot_errors.pop, deferred.name))
+    wf.update_env(deferred=tuple(deferred.name))
+    wf.next()
+
+
 def wf_reply_requester(
     wf,
     requester,
     nodes_manager,
     hard_only,
+    deferred,
     vmrebooted,
     softrebooted,
     hardrebooted,
@@ -241,6 +262,13 @@ def wf_reply_requester(
     rebooted = tuple(vmrebooted) + tuple(softrebooted) + tuple(hardrebooted)
     if len(rebooted) > 0:
         logline = format_sentence_about_nodes("%s: rebooted OK.", rebooted)
+        if requester is None:
+            nodes_manager.logs.platform_log("nodes", line=logline)
+        else:
+            requester.stdout.write(f"{logline}\n")
+    if len(deferred) > 0:
+        logline = format_sentence_about_nodes(
+            "%s: still booting, will reboot when bootup completes.", deferred)
         if requester is None:
             nodes_manager.logs.platform_log("nodes", line=logline)
         else:
