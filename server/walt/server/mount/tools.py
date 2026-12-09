@@ -7,11 +7,9 @@ from pathlib import Path
 from subprocess import CalledProcessError
 
 from walt.server.exttools import findmnt, buildah
-from walt.server.tools import serialized, ConcurrentShelve
+from walt.server.tools import serialized
 
 SERIALIZED_MOUNTS_LOCK = Path("/var/lib/walt/mount.lock")
-IMAGE_SIZE_CACHE = ConcurrentShelve(
-        "/var/lib/walt/images/image-size-cache")
 
 
 # Note: the following 4 functions can also work with numpy array arguments
@@ -121,18 +119,6 @@ def serialized_mounts():
         yield
 
 
-def save_image_size(image_id, size_kib):
-    IMAGE_SIZE_CACHE[image_id] = size_kib
-
-
-def get_image_size(image_id):
-    return IMAGE_SIZE_CACHE[image_id]
-
-
-def forget_image_sizes():
-    IMAGE_SIZE_CACHE.clear()
-
-
 def image_exists(image):
     try:
         buildah.inspect(image, hide_stderr=True)
@@ -141,8 +127,7 @@ def image_exists(image):
         return False
 
 
-IMAGE_MOUNT_DTYPE = np.dtype([('image_id', object),
-                              ('size_kib', object)])
+IMAGE_MOUNT_DTYPE = np.dtype([('image_id', object)])
 NODE_RW_MOUNT_DTYPE = np.dtype([('node_mac', object),
                                 ('image_id', object),
                                 ('image_fullname', object)])
@@ -157,9 +142,6 @@ def detect_mounts():
         image_ids = np.char.replace(image_mps, "/var/lib/walt/images/", "")
         image_ids = np.char.replace(image_ids, "/fs", "")
         image_mounts.image_id = image_ids
-        image_size_cache = dict(IMAGE_SIZE_CACHE)
-        image_sizes = np.vectorize(image_size_cache.__getitem__)(image_ids)
-        image_mounts.size_kib = image_sizes
     node_rw_mps = mps[np.char.startswith(mps, "/var/lib/walt/nodes")]
     node_rw_mounts = np.empty(len(node_rw_mps), NODE_RW_MOUNT_DTYPE)
     node_rw_mounts = node_rw_mounts.view(np.recarray)
@@ -180,4 +162,3 @@ def discard_mount_images():
         fullname = ":".join(words[:2])
         if fullname.startswith("localhost/walt/mount:image-"):
             buildah.rmi(fullname)
-    forget_image_sizes()

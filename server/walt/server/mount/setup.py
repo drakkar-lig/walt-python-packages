@@ -1,3 +1,4 @@
+import json
 import os
 import os.path
 import shlex
@@ -216,9 +217,17 @@ def generate_boot_sig(mount_path, log_print):
         )
 
 
-def setup(image_id, mount_path, image_size_kib, log_print, **kwargs):
+def get_image_info(image_id):
+    """Return the size (in KiB) and the labels of an image."""
+    from walt.server.exttools import podman
+    info = json.loads(podman.image.inspect(image_id))[0]
+    labels = info["Labels"]
+    return info["Size"] // 1024, {} if labels is None else labels
+
+
+def setup(image_id, mount_path, log_print, **kwargs):
     try:
-        _setup(image_id, mount_path, image_size_kib, log_print, **kwargs)
+        _setup(image_id, mount_path, log_print, **kwargs)
     except Exception as e:
         log_print(f"WARNING: Caught exception '{str(e)}'", file=sys.stderr)
         log_print("WARNING: Nodes may have problems booting this image!",
@@ -242,8 +251,8 @@ def _copy_mode(src_path, dst_path):
 # This function must be idempotent: it may be called several times
 # on the OS of nodes with 'network-persistent' boot mode. Though in
 # this case process_image_spec will be False.
-def _setup(image_id, mount_path, image_size_kib, log_print,
-           process_image_spec=True):
+def _setup(image_id, mount_path, log_print, process_image_spec=True):
+    image_size_kib, _ = get_image_info(image_id)
     # ensure FILES_APPEND var is completely defined
     if FILES_APPEND["/root/.ssh/authorized_keys"] is None:
         # we will authorize the server to connect to nodes
