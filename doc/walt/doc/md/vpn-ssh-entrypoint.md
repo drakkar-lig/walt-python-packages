@@ -13,7 +13,9 @@ And for more background information, see [`walt help show vpn`](vpn.md) and [`wa
 
 ## Purpose of the VPN SSH entrypoint
 
-The VPN SSH entrypoint is just an SSH proxy which redirects to the WALT server.
+By default, the WalT server itself serves as the SSH entrypoint: no additional configuration is needed in this case, and this page is only useful for using another machine.
+
+Such a VPN SSH entrypoint is just an SSH proxy which redirects to the WALT server.
 Obviously, if you want to deploy distant WalT nodes anywhere on internet, this SSH proxy must be reachable from internet.
 
 

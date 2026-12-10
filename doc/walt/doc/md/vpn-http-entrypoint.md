@@ -13,7 +13,9 @@ And for more background information, see [`walt help show vpn`](vpn.md) and [`wa
 
 ## Purpose of the VPN HTTP entrypoint
 
-The VPN HTTP entrypoint is just a reverse HTTP proxy which redirects to the WALT server.
+By default, the WalT server itself serves as the HTTP entrypoint: no additional software is needed in this case, and this page is only useful for using another machine.
+
+Such a VPN HTTP entrypoint is just a reverse HTTP proxy which redirects to the WALT server.
 More precisely, all HTTP requests targetting `http://<http-entrypoint>/walt-vpn/<path>` must be proxied to `http://<walt-server>/walt-vpn/<path>`.
 Obviously, if you want to deploy distant WalT nodes anywhere on internet, this HTTP proxy must be reachable from internet.
 
