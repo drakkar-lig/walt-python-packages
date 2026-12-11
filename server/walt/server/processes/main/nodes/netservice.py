@@ -20,7 +20,7 @@ from walt.server.tools import np_lookup
 # It allows two things:
 # 1- It allows the server to know the node is booted, and
 #    to detect the node is down when the connection is lost.
-# 2- It allows the server to send BLINK and REBOOT requests.
+# 2- It allows the server to send BLINK, REBOOT and VPN_UPDATE requests.
 
 # Older WalT versions handled these 2 features separately,
 # nodes were opening a TCP server based on "busybox nc -l" for

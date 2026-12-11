@@ -1,7 +1,8 @@
 #!/bin/sh
 # Enrollment of Raspberry Pi 5 VPN nodes (see the WalT documentation,
 # vpn-boot.md): on first boot (inside the WalT network), enroll the node
-# and flash its EEPROM with the VPN settings; on next boots, update the
+# and flash its EEPROM with the VPN settings; on next boots, and when the
+# server requests it (VPN_UPDATE, see walt-net-service), update the
 # EEPROM when these settings change on server side.
 #
 # The WalT server installs this script in OS images when it mounts them
@@ -13,7 +14,8 @@
 # supporting VPN nodes):
 # curl, ssh-keygen, ssh-keyscan, rpi-eeprom-config (with pycryptodomex),
 # rpi-eeprom-update (with the EEPROM images of the Pi 5), flashrom, base64,
-# gzip, tar, mktemp, and the scripts installed by the server (walt-log-*).
+# gzip, tar, mktemp, seq, and the scripts installed by the server
+# (walt-log-*).
 set -e
 
 # EEPROM settings:
@@ -34,6 +36,9 @@ SIGNED_BOOT="1"
 VPN_BOOT_MODE="enforced"
 
 CURL_PREFER_HEADER="Prefer: errors=text-only"
+# it runs at bootup, and on request of the server (walt-net-service):
+# one instance at a time
+LOCK_DIR="/tmp/walt-vpn-auto-enroll.lock"
 RPI5_SPI_DEV="/dev/spidev10.0"
 
 log_out() {
@@ -138,12 +143,35 @@ read_eeprom_variable() {
         sed -e 's/^[^=]*=//'
 }
 
+lock() {
+    for i in $(seq 300)
+    do
+        if mkdir "$LOCK_DIR" 2>/dev/null
+        then
+            echo $$ > "$LOCK_DIR/pid"
+            return 0
+        fi
+        # stale lock (e.g. left in a network-persistent image)
+        pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null
+        then
+            rm -rf "$LOCK_DIR"
+            continue
+        fi
+        sleep 1
+    done
+    log_error "FAILED: another instance is still running."
+    exit 1
+}
+
 cleanup() {
+    [ "$(cat "$LOCK_DIR/pid" 2>/dev/null)" != "$$" ] || rm -rf "$LOCK_DIR"
     rm -rf "$tmpdir"
 }
 
 tmpdir=$(mktemp -d)
 trap cleanup EXIT
+lock
 
 echo "** Ensuring we are on a Raspberry Pi 5 node"
 check_rpi5

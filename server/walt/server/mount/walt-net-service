@@ -73,6 +73,20 @@ handle_reboot() {
     fi
 }
 
+handle_vpn_update() {
+    # VPN nodes: update the EEPROM now, after a change of the VPN settings
+    # of the node (walt node config), so that a single reboot applies them
+    if executable_on_mirrorfs /bin/walt-vpn-auto-enroll; then
+        if do_on_mirrorfs /bin/walt-vpn-auto-enroll >&8 2>&1; then
+            echo OK
+        else
+            echo KO walt-vpn-auto-enroll failed
+        fi
+    else
+        echo KO no /bin/walt-vpn-auto-enroll on image
+    fi
+}
+
 get_custom_walt_reboot_script() {
     # custom rebooting is disabled for virtual nodes
     # "walt_vnode_mode" was passed as an env variable
@@ -125,6 +139,9 @@ run_permanent_connection() {
                     "REBOOT")
                         handle_reboot
                         ;;
+                    "VPN_UPDATE")
+                        handle_vpn_update
+                        ;;
                     *)
                         echo Unexpected "$msg" >&2
                         break
@@ -150,7 +167,7 @@ run_permanent_connection() {
                 connected=1
                 # Correct response obtained from server.
                 # We can now listen indefinitely on connection,
-                # and forward server requests (REBOOT, BLINK)
+                # and forward server requests (REBOOT, BLINK, VPN_UPDATE)
                 # on the fifo.
                 { cat; echo STOP; } > $nc_fifo
                 # cat will stop when its input is closed,

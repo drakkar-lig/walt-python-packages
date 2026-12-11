@@ -283,7 +283,7 @@ class CSAPI(APISession):
     @api_expose_method
     def set_device_config(self, context, device_set, conf_args):
         return context.server.settings.set_device_config(
-            context.requester, device_set, conf_args
+            context.requester, device_set, conf_args, context.task
         )
 
     @api_expose_method

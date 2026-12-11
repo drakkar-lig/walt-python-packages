@@ -224,7 +224,11 @@ flashes the same boot settings in the EEPROM of every VPN node:
 
 The EEPROM is (re)flashed at enrollment (section 3) and again whenever VPN
 settings change on the server (e.g., the entrypoints); the firmware then uses
-these settings at each power-on.
+these settings at each power-on. The enrollment script checks this at each
+boot. When a node setting of the VPN changes (`vpn.*` settings, see section
+5), `walt node config` also asks the booted nodes to run it immediately
+(request `VPN_UPDATE` of the `walt-net-service` connection), so that the
+next reboot applies the new settings.
 
 Before WalT v11, there was a "VPN boot mode" server setting: `enforced` (HTTP
 boot only, `BOOT_ORDER=0xf7`) or `permissive` (HTTP boot, then TFTP, then SD

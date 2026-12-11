@@ -186,6 +186,41 @@ def test_node_boot_checks_vpn_features():
     assert not ok and "wifi-boot" in errors and "rpi64-cache" in errors
 
 
+def test_vpn_eeprom_update_request():
+    # walt node config with a vpn.* setting: booted nodes update their
+    # EEPROM now (request VPN_UPDATE), the command reports the others
+    from walt.server.processes.main.nodes.netservice import MSG_NOT_BOOTED_YET
+    infos = device_infos(
+            ("rpi5a", "node", "rpi-5-b", "u/rpi64-wifi:latest", {}),
+            ("rpi5b", "node", "rpi-5-b", "u/rpi64-wifi:latest", {}),
+            ("rpi5c", "node", "rpi-5-b", "u/rpi64-wifi:latest", {}))
+    results = {"OK": [infos[0]], MSG_NOT_BOOTED_YET: [infos[1]],
+               "KO flashing failed": [infos[2]]}
+    requests = []
+
+    def node_request(nodes, req, cb, cb_kwargs):
+        requests.append((len(nodes), req))
+        cb(results, **cb_kwargs)
+
+    sm = settings_manager()
+    sm.server.nodes = SimpleNamespace(
+            netservices=SimpleNamespace(node_request=node_request))
+    requester = FakeRequester()
+    requester.stdout = SimpleNamespace(write=requester.write_stderr)
+    requester.set_busy_label = lambda label: None
+    requester.set_default_busy_label = lambda: None
+    task = SimpleNamespace(result=None)
+    task.return_result = lambda res: setattr(task, "result", res)
+    sm.update_vpn_eeprom(requester, task, infos)
+    assert requests == [(3, "VPN_UPDATE")]
+    assert task.result is True
+    out = requester.errors
+    assert "rpi5a" not in out
+    assert "not booted" in out and "rpi5b" in out
+    assert "rpi5c now (flashing failed)" in out
+    assert "Reboot node(s)" in out
+
+
 def test_vpn_links_issue():
     from walt.server.vpn.features import get_vpn_links_issue
     cache = IMAGES["u/rpi64-cache:latest"].labels

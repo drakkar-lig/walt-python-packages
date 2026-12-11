@@ -124,8 +124,8 @@ for places with no ethernet plug. To set it up:
    it with an OS image supporting Wi-Fi (e.g., `rpi64-openwrt`)
 3. Configure the Wi-Fi network (WPA-PSK) the node should use:
    `walt node config <node> vpn.link=wifi vpn.wifi.ssid=<ssid> vpn.wifi.psk=<passphrase>`
-4. Reboot the node twice (`walt node reboot <node>`): first to save these
-   settings in the node, then to boot over Wi-Fi and fill the SD card
+4. Reboot the node (`walt node reboot <node>`): it boots over Wi-Fi and
+   fills the SD card
 5. Disconnect the ethernet cable and deploy the node (with a power supply)
 
 The node then only boots OS images supporting Wi-Fi: `walt node boot`

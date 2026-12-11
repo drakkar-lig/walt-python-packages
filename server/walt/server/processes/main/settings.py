@@ -17,6 +17,7 @@ from walt.server.processes.main.nodes.manager import (
     NODE_DEFAULT_BOOT_TIMEOUT,
     NODE_MIN_BOOT_TIMEOUT,
 )
+from walt.server.processes.main.nodes.netservice import MSG_NOT_BOOTED_YET
 from walt.server.processes.main.nodes.powersave import (
     NODE_DEFAULT_POWERSAVE_TIMEOUT,
 )
@@ -716,7 +717,8 @@ class SettingsManager:
             (json_conf_update, mac)
         )
 
-    def set_device_config(self, requester, device_set, settings_args):
+    def set_device_config(self, requester, device_set, settings_args,
+                          task=None):
         # parse settings
         all_settings = parse_settings_args(requester, settings_args)
         if all_settings is None:
@@ -759,6 +761,7 @@ class SettingsManager:
 
         # effectively configure the devices
         should_reboot_devices = False
+        should_update_vpn_eeprom = False
         should_update_exports = False
         should_update_dhcpd = False
         db_settings = all_settings.copy()
@@ -850,8 +853,9 @@ class SettingsManager:
                 should_reboot_devices = True
                 should_update_exports = True
             elif setting_name.startswith("vpn."):
-                # the node updates its EEPROM at next boot
+                # the node must update its EEPROM, then reboot
                 should_reboot_devices = True
+                should_update_vpn_eeprom = True
             elif setting_name == "powersave.timeout":
                 timeout = setting_value
                 if timeout == "none":
@@ -876,7 +880,15 @@ class SettingsManager:
         if should_update_dhcpd:
             self.server.dhcpd.update()
 
-        # notify user
+        if should_update_vpn_eeprom and task is not None:
+            task.set_async()
+            self.update_vpn_eeprom(requester, task, device_infos)
+            return
+
+        self.notify_config_done(requester, device_infos, should_reboot_devices)
+        return True
+
+    def notify_config_done(self, requester, device_infos, should_reboot_devices):
         if should_reboot_devices:
             label = "node(s)"
             for device_info in device_infos:
@@ -888,7 +900,37 @@ class SettingsManager:
             )
         else:
             requester.stdout.write("Done.\n")
-        return True
+
+    def update_vpn_eeprom(self, requester, task, device_infos):
+        def node_names(nodes):
+            return ", ".join(sorted(n.name for n in nodes))
+
+        # VPN settings are stored in the EEPROM of the nodes, by
+        # walt-vpn-auto-enroll. It runs at bootup; booted nodes run it now
+        # (request VPN_UPDATE to walt-net-service), so that a single reboot
+        # applies the new settings.
+        requester.set_busy_label("Updating the EEPROM of VPN nodes")
+
+        def cb(results):
+            requester.set_default_busy_label()
+            not_booted = results.pop(MSG_NOT_BOOTED_YET, [])
+            results.pop("OK", None)
+            if len(not_booted) > 0:
+                requester.stderr.write(
+                    "Note: node(s) not booted, they will update their EEPROM"
+                    " at next bootup, and use the new settings after the"
+                    " following reboot: " + node_names(not_booted) + ".\n")
+            for result_msg, nodes in results.items():
+                error = result_msg.removeprefix("KO ")
+                requester.stderr.write(
+                    "Warning: could not update the EEPROM of "
+                    + node_names(nodes) + f" now ({error}), it will be"
+                    " done at next bootup.\n")
+            self.notify_config_done(requester, device_infos, True)
+            task.return_result(True)
+
+        self.server.nodes.netservices.node_request(
+                list(device_infos), "VPN_UPDATE", cb, {})
 
     def get_device_config_data(self, requester, device_set):
         result = {}
