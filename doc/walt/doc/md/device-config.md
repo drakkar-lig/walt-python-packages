@@ -48,6 +48,7 @@ Here is the set of settings currently allowed:
 | snmp.community    | e.g. 'private'          | switches             | (1)   |
 | snmp.version      | 1 or 2                  | switches             | (1)   |
 | type              | 'switch'                | 'unknown' devices    | (2)   |
+| vpn.fallback      | 'none' or 'ethernet'    | Raspberry Pi 5 nodes | (12)  |
 | vpn.link          | 'ethernet' or 'wifi'    | Raspberry Pi 5 nodes | (12)  |
 | vpn.wifi.psk      | e.g. 'my-passphrase'    | Raspberry Pi 5 nodes | (12)  |
 | vpn.wifi.ssid     | e.g. 'my-network'       | Raspberry Pi 5 nodes | (12)  |

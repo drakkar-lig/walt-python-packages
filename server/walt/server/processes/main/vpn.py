@@ -9,7 +9,11 @@ from pathlib import Path
 from subprocess import run
 from walt.common.tools import do
 from walt.server import conf
-from walt.server.vpn.features import VPN_LINK_DEFAULT, get_wifi_psk_hex
+from walt.server.vpn.features import (
+    VPN_LINK_DEFAULT,
+    VPN_FALLBACK_DEFAULT,
+    get_wifi_psk_hex,
+)
 from walt.server.vpn.const import (
         VPN_CA_KEY,
         VPN_SERVER_KRL,
@@ -177,6 +181,13 @@ class VPNManager:
             return {"status": "KO", "error_msg": "Invalid request."}
         vpn_link = vpn_node.conf.get("vpn.link", VPN_LINK_DEFAULT)
         return {"status": "OK", "response_text": vpn_link}
+
+    def get_vpn_fallback(self, node_ip):
+        vpn_node = self.get_vpn_node_info(node_ip)
+        if vpn_node is None:
+            return {"status": "KO", "error_msg": "Invalid request."}
+        fallback = vpn_node.conf.get("vpn.fallback", VPN_FALLBACK_DEFAULT)
+        return {"status": "OK", "response_text": fallback}
 
     def get_wifi_conf(self, node_ip):
         # "<ssid> <psk>" in hexadecimal (psk: WPA key derived from the

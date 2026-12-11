@@ -67,6 +67,8 @@ class PropertyListener(BaseUnixSocketListener):
             result = self.server.vpn.get_vpn_mac(node_ip)
         elif property_id == "node.vpn.link":
             result = self.server.vpn.get_vpn_link(node_ip)
+        elif property_id == "node.vpn.fallback":
+            result = self.server.vpn.get_vpn_fallback(node_ip)
         elif property_id == "node.wifi":
             result = self.server.vpn.get_wifi_conf(node_ip)
         elif property_id == "server.vpn.ssh-entrypoint":

@@ -16,6 +16,12 @@ VPN_LINK_REQUIRED_FEATURES = {
 }
 VPN_LINKS = tuple(VPN_LINK_REQUIRED_FEATURES)
 
+# Node setting "vpn.fallback": with "ethernet", a node whose vpn.link is
+# not ethernet uses ethernet when its boot from the SD card fails (see
+# vpn-boot.md).
+VPN_FALLBACK_DEFAULT = "none"
+VPN_FALLBACKS = ("none", "ethernet")
+
 
 def parse_vpn_features(labels):
     features = labels.get(VPN_FEATURES_LABEL, "").split(",")

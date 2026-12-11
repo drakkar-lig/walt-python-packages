@@ -24,6 +24,8 @@ from walt.server.tools import ip_in_walt_network, np_record_to_dict, get_server_
 from walt.server.vpn.features import (
         VPN_LINK_DEFAULT,
         VPN_LINKS,
+        VPN_FALLBACK_DEFAULT,
+        VPN_FALLBACKS,
         get_missing_vpn_features,
 )
 
@@ -198,6 +200,11 @@ class SettingsManager:
                 # every walt user can read the config of nodes
                 "pretty_print": lambda s: (PPRINT_NONE if s is None
                                            else "<hidden>"),
+            },
+            "vpn.fallback": {
+                "category": "vpn-nodes",
+                "value-check": self.correct_vpn_fallback,
+                "default": VPN_FALLBACK_DEFAULT,
             },
             "powersave.timeout": {
                 "category": "nodes",
@@ -509,6 +516,17 @@ class SettingsManager:
             requester.stderr.write(
                 "Failed: a wifi passphrase must have from 8 to 63 printable"
                 " ASCII characters.\n")
+            return False
+        return True
+
+    def correct_vpn_fallback(
+        self, requester, device_infos, setting_name, setting_value, all_settings
+    ):
+        if setting_value not in VPN_FALLBACKS:
+            requester.stderr.write(
+                "Failed: value of setting 'vpn.fallback' should be one of:\n"
+                + "".join(f"- {v}\n" for v in VPN_FALLBACKS)
+            )
             return False
         return True
 
@@ -831,7 +849,7 @@ class SettingsManager:
                 db_settings[setting_name] = setting_value
                 should_reboot_devices = True
                 should_update_exports = True
-            elif setting_name in ("vpn.link", "vpn.wifi.ssid", "vpn.wifi.psk"):
+            elif setting_name.startswith("vpn."):
                 # the node updates its EEPROM at next boot
                 should_reboot_devices = True
             elif setting_name == "powersave.timeout":

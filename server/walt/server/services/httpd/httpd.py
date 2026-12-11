@@ -329,6 +329,10 @@ def run_web_server():
     def serve_vpn_link():
         return get_property_value("node.vpn.link", node_ip=requester_ip())
 
+    @app.route("/walt-vpn/node-conf/vpn-fallback")
+    def serve_vpn_fallback():
+        return get_property_value("node.vpn.fallback", node_ip=requester_ip())
+
     @app.route("/walt-vpn/node-conf/wifi")
     def serve_wifi_conf():
         return get_property_value("node.wifi", node_ip=requester_ip())

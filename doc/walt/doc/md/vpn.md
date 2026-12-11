@@ -134,5 +134,16 @@ to replace the image the node boots with one of them. Changing the Wi-Fi
 settings of a remote node is risky: if the node cannot connect with the
 new ones, someone has to go and reconnect it with an ethernet cable.
 
+When trying a Wi-Fi setup with the ethernet cable still connected, you
+can also set `walt node config <node> vpn.fallback=ethernet`: if
+the node fails to boot over Wi-Fi (e.g. wrong Wi-Fi settings), it
+reboots and uses the ethernet cable instead, so that you can fix the
+problem without going to the node. The next reboots try Wi-Fi again.
+Set it back to `none` (the default) before deploying the node. The node
+ignores this setting when no ethernet cable is connected, but if the
+cable leads to a network which cannot reach the WalT server, a single
+failure (even a short outage of the Wi-Fi network) would stop the node
+until someone fixes its ethernet connection.
+
 See [`walt help show vpn-boot`](vpn-boot.md) for more
 technical details about the VPN boot.

@@ -278,17 +278,29 @@ node setting `vpn.link=wifi` (and `vpn.wifi.ssid`, `vpn.wifi.psk`) boots
 from its SD card copy of the boot files, then its initramfs connects to the
 Wi-Fi network instead of using ethernet, and opens the VPN tunnel over it:
 
-- the enrollment script reads the link at `/walt-vpn/node-conf/vpn-link` and
+- the enrollment script reads the link at `/walt-vpn/node-conf/vpn-link`,
   the Wi-Fi settings at `/walt-vpn/node-conf/wifi` (`<ssid> <psk>`, in
   hexadecimal; the PSK is the WPA key derived from the passphrase, so the
-  passphrase itself is not stored on the node). Like the other
-  `node-conf` routes, they answer the node itself only (identified by the
-  IP address of the request, in the walt-net). It writes them in the EEPROM
-  (`WALT_VPN_LINK=wifi`, `WALT_VPN_WIFI_SSID`, `WALT_VPN_WIFI_PSK`); these
-  variables are absent for nodes using ethernet;
-- the initramfs only uses the configured link (no fallback to ethernet), and
-  the Wi-Fi client (`wpa_supplicant`) and its DHCP client keep running after
+  passphrase itself is not stored on the node), and the node setting
+  `vpn.fallback` (see below) at `/walt-vpn/node-conf/vpn-fallback`. Like
+  the other `node-conf` routes, they answer the node itself only
+  (identified by the IP address of the request, in the walt-net). It
+  writes them in the EEPROM (`WALT_VPN_LINK=wifi`, `WALT_VPN_WIFI_SSID`,
+  `WALT_VPN_WIFI_PSK`, and `WALT_VPN_FALLBACK=ethernet` unless the
+  fallback is `none`); these variables are absent for nodes using
+  ethernet;
+- the Wi-Fi client (`wpa_supplicant`) and its DHCP client keep running after
   the switch to the OS, which must not reconfigure `wlan0`;
+- the initramfs only uses the configured link, except with
+  `WALT_VPN_FALLBACK=ethernet` (meant for tests, with the ethernet
+  cable connected). Then, when booted from the SD card and if the ethernet
+  link is up (carrier), the initramfs renames `boot.sig` of the card to
+  `boot.sig.fallback` before connecting to Wi-Fi, and renames it back once
+  the VPN is set up: if the boot fails meanwhile (whatever the cause,
+  including a broken initramfs on the card), the firmware HTTP-boots over
+  ethernet at the next boot. After an HTTP boot (so ethernet works), the
+  initramfs uses ethernet instead of Wi-Fi, and copies the boot files to
+  the card as usual: the next boot from the card tries Wi-Fi again;
 - booting over Wi-Fi requires the VPN features `sd-cache` and `wifi-boot`
   (section 6): `walt node boot` refuses an image lacking them, and so does
   `walt node config` for `vpn.link=wifi`. `walt image clone`,

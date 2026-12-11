@@ -140,11 +140,29 @@ def test_node_conf_vpn_link_and_wifi():
     assert psk_hex == get_wifi_psk_hex("IEEE", "password")
 
 
+def test_node_conf_vpn_fallback():
+    vpn = vpn_manager({})
+    assert vpn.get_vpn_fallback("192.168.0.2")["response_text"] == "none"
+    vpn = vpn_manager({"vpn.link": "wifi", "vpn.fallback": "ethernet"})
+    assert vpn.get_vpn_fallback("192.168.0.2")["response_text"] == "ethernet"
+
+
+def test_vpn_fallback_values():
+    sm, requester = settings_manager(), FakeRequester()
+    for value in ("none", "ethernet"):
+        assert sm.correct_vpn_fallback(
+                requester, None, "vpn.fallback", value, {})
+    assert not sm.correct_vpn_fallback(
+            requester, None, "vpn.fallback", "wired", {})
+    assert "ethernet" in requester.errors
+
+
 def test_node_conf_not_a_vpn_node():
     vpn = VPNManager.__new__(VPNManager)
     vpn.get_vpn_node_info = lambda ip: None
     assert vpn.get_vpn_link("192.168.0.3")["status"] == "KO"
     assert vpn.get_wifi_conf("192.168.0.3")["status"] == "KO"
+    assert vpn.get_vpn_fallback("192.168.0.3")["status"] == "KO"
 
 
 def check_node_boot(conf, image_fullname):
