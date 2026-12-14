@@ -12,6 +12,7 @@ from walt.common.tools import verify_root_login_shell
 from walt.server.tools import (
     ensure_text_file_content,
 )
+from walt.server.setup.apt import get_apt_state_issues
 from walt.server.setup.conf import (
     define_server_conf,
     fix_other_conf_files,
@@ -241,6 +242,15 @@ class WalTServerSetup(WaltGenericSetup):
             Path(sys.prefix) / "bin" / "activate"
         ).exists(), "walt-server seems not installed in a virtual environment"
         verify_root_login_shell()
+        apt_issues = get_apt_state_issues()
+        if len(apt_issues) > 0:
+            print("Sorry, the package manager is not in a sane state:")
+            for issue in apt_issues:
+                print(f"- {issue}")
+            print("Fix it first (see dpkg --audit, dpkg --configure -a, "
+                  "apt-get --fix-broken install), then retry.")
+            print("Exiting.")
+            sys.exit(1)
         os_codename = get_os_codename()
         if self.mode.lower() == "auto":
             if self.systemd_unit_exists("walt-server.service"):

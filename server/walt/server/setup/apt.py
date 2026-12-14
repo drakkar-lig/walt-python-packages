@@ -9,6 +9,7 @@ from walt.server.setup.exceptions import RetryLaterException
 import apt
 import apt.cache
 import apt.progress.base
+import apt_pkg
 
 """
 See
@@ -25,6 +26,36 @@ def package_is_installed(pname):
     cache = apt.cache.Cache()
     cache.open()
     return pname in cache
+
+
+DPKG_UPDATES_DIR = Path("/var/lib/dpkg/updates")
+APT_SANE_STATES = (
+    apt_pkg.CURSTATE_INSTALLED,
+    apt_pkg.CURSTATE_NOT_INSTALLED,
+    apt_pkg.CURSTATE_CONFIG_FILES,
+)
+APT_REINSTREQ_STATES = (
+    apt_pkg.INSTSTATE_REINSTREQ,
+    apt_pkg.INSTSTATE_HOLD_REINSTREQ,
+)
+
+
+def get_apt_state_issues():
+    """Return the issues which would make apt fail, as a list of strings."""
+    issues = []
+    # dpkg was interrupted ("dpkg --configure -a" not run since)
+    if DPKG_UPDATES_DIR.exists() and any(DPKG_UPDATES_DIR.iterdir()):
+        issues.append("dpkg was interrupted")
+    apt_pkg.init()
+    cache = apt_pkg.Cache(None)
+    for pkg in cache.packages:
+        if (pkg.current_state not in APT_SANE_STATES or
+                pkg.inst_state in APT_REINSTREQ_STATES):
+            issues.append(f"package {pkg.name} is not properly installed")
+    broken_count = apt_pkg.DepCache(cache).broken_count
+    if broken_count > 0:
+        issues.append(f"{broken_count} package(s) have unmet dependencies")
+    return issues
 
 
 def get_debconf_selection(pname, selection_name):
