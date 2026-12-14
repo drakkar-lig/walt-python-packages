@@ -40,9 +40,19 @@ def read_image_spec(image_path):
     return load_conf(Path(image_path + IMAGE_SPEC_PATH), optional=True)
 
 
+# PATH of the commands run in the chroot of an image. The PATH of the
+# server is not suitable: on a distribution with a merged /usr (e.g.,
+# Debian trixie), systemd starts walt-server-daemon with a PATH without
+# /sbin and /bin, but images may keep their commands there (e.g., the
+# busybox applets of alpine).
+CHROOT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
 def do_chroot(mount_path, cmd):
+    """Run cmd in the chroot of an image; return (retcode, stdout, stderr)."""
     args = shlex.split(cmd)
-    return chroot(mount_path, *args, retcode=None).strip()
+    return chroot.with_env(PATH=CHROOT_PATH).run(
+        (mount_path, *args), retcode=None)
 
 
 def enable_matching_features(mount_path, image_spec, img_print=print):
@@ -55,7 +65,14 @@ def enable_matching_features(mount_path, image_spec, img_print=print):
         img_print(
             """enabling '%s' feature by running '%s'.""" % (feature, enabling_cmd)
         )
-        img_print(do_chroot(mount_path, enabling_cmd))
+        retcode, stdout, stderr = do_chroot(mount_path, enabling_cmd)
+        img_print(stdout)
+        if retcode != 0:
+            # the image still works, without this feature
+            img_print(f"ERROR: '{enabling_cmd}' failed (exit status "
+                      f"{retcode}): feature '{feature}' is not enabled.",
+                      file=sys.stderr)
+            img_print(stderr, file=sys.stderr)
 
 
 def update_templates(image_path, image_spec, template_env, img_print=print):
