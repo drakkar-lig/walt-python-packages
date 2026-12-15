@@ -36,3 +36,17 @@ Run this as `root` user:
 ```
 
 Your server is now running the newest WALT software!
+
+
+## Migration notes
+
+### From 10.0 to 11.0
+
+The hybrid boot modes are now selected by the `boot.mode` setting of the
+node (see [`walt help show boot-modes`](boot-modes.md)).
+The content of the local disk no longer triggers them, as it did with WalT v10.
+In order to let nodes continue booting with boot mode `hybrid-volatile` or
+`hybrid-persistent`, set their boot mode explicitly:
+```
+$ walt node config <node-name> boot.mode=<boot-mode>
+```
