@@ -242,29 +242,50 @@ class NodesManager(object):
         listener = self.logs.monitor_file(popen.stdout, node.ip, "virtualconsole")
         self.vnodes[node.mac] = popen, listener
 
+    def _vnode_write(self, node_mac, line):
+        """Send a line to the walt-virtual-node process of a vnode.
+
+        Return False if this process has ended (e.g., it failed to create
+        the disks of the VM) or the vnode was just removed.
+        """
+        if node_mac not in self.vnodes:
+            return False
+        popen = self.vnodes[node_mac][0]
+        if popen.stdin is None:
+            return False  # ended, and BetterPopen already closed stdin
+        try:
+            popen.stdin.write(line)
+        except OSError:
+            return False  # ended, but the event loop did not notice yet
+        return True
+
     def vnode_hard_reboot(self, node_mac):
         if self._cleaning_up:
             return
-        popen = self.vnodes[node_mac][0]
-        popen.stdin.write(b'KILL_VM\n')
+        if not self._vnode_write(node_mac, b'KILL_VM\n'):
+            # the vnode process has ended: start a new one
+            self.terminate_vnode_process(node_mac)
+            node = self.devices.get_device_info(mac=node_mac)
+            if node is not None:
+                self.start_vnode(node)
 
     def vnode_console_input(self, node_mac, buf):
-        # ignore if cleaning up or the vnode was just removed
-        if self._cleaning_up or node_mac not in self.vnodes:
+        if self._cleaning_up:
             return
         # qemu has escape sequences starting with <ctrl-a>. we do not want
         # to let them accessible to the user.
         # to send a <ctrl-a> to the guest, we send <ctrl-a><ctrl-a> to qemu.
         if buf == b"\x01":
             buf = b"\x01\x01"
-        popen = self.vnodes[node_mac][0]
-        popen.stdin.write(b'INPUT ' + base64.b64encode(buf) + b'\n')
+        self._vnode_write(node_mac, b'INPUT ' + base64.b64encode(buf) + b'\n')
 
     def vnode_update_vm_setting(self, node_mac, setting_name, setting_value):
         if self._cleaning_up:
             return
-        popen = self.vnodes[node_mac][0]
-        popen.stdin.write(f"CONF {setting_name} {setting_value}\n".encode("ascii"))
+        # if the vnode process has ended, the new setting will apply when
+        # vnode_hard_reboot() starts a new one.
+        self._vnode_write(
+            node_mac, f"CONF {setting_name} {setting_value}\n".encode("ascii"))
 
     def vnode_rename(self, node_mac, new_name):
         self.vnode_update_vm_setting(node_mac, "hostname", new_name)
