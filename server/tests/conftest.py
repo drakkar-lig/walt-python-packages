@@ -5,5 +5,5 @@ from pathlib import Path
 # walt-server package (if any).  'walt' is a pkgutil-style namespace
 # package, so 'walt.common' is found in the 'common' directory.
 REPO_ROOT = Path(__file__).resolve().parents[2]
-for pkg_dir in ("common", "server"):
+for pkg_dir in ("common", "server", "virtual"):
     sys.path.insert(0, str(REPO_ROOT / pkg_dir))

@@ -22,7 +22,11 @@ from walt.common.apilink import ServerAPILink
 from walt.common.evloop import EventLoop
 from walt.common.fakeipxe import ipxe_start
 from walt.common.logs import LoggedApplication
-from walt.common.settings import parse_vnode_disks_value, parse_vnode_networks_value
+from walt.common.settings import (
+    OBSOLETE_HY_DISK_TEMPLATES,
+    parse_vnode_disks_value,
+    parse_vnode_networks_value,
+)
 from walt.common.tools import get_persistent_random_mac, interrupt_print
 
 OS_ENCODING = sys.stdout.encoding
@@ -101,7 +105,9 @@ def apply_disk_template(disk_path, disk_template):
     elif disk_template == "fat32":
         part_type = "0c"    # "W95 FAT32 (LBA)"
         mkfs = "mkfs.vfat -S 512"
-    elif disk_template == "ext4":
+    elif disk_template == "ext4" or disk_template in OBSOLETE_HY_DISK_TEMPLATES:
+        # (the obsolete hybrid-boot-v/p templates of WalT v10 are accepted
+        # and give an ext4 disk: the boot mode is now set by boot.mode)
         part_type = "83"    # "Linux"
         mkfs = "mkfs.ext4"
     # format the disk
