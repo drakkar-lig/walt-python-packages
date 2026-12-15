@@ -366,10 +366,14 @@ class VirtualMachine:
         self._env = None
         self._step = 0
         self._qemu_process = None
+        self._restart_pending = False
     def set_conf(self, name, value):
         # change attribute of self._app, and it will be
         # taken into account at next call to self.load_env()
         setattr(self._app, "_" + name, value)
+        # if qemu is not started yet, restart the start procedure
+        # (otherwise, the change applies at next VM reboot)
+        self._restart_pending = True
     def input(self, input_bytes):
         if self._qemu_process is not None:
             try:
@@ -383,6 +387,9 @@ class VirtualMachine:
                 os.kill(self._qemu_process.pid, sig)
             except Exception:
                 pass
+        else:
+            # qemu is not started yet: restart the start procedure
+            self._restart_pending = True
     def run(self):
         stdin_listener = StdinListener(self)
         self._ev_loop.register_listener(stdin_listener._stdin, stdin_listener)
@@ -391,6 +398,12 @@ class VirtualMachine:
                                  callback=self.run_next_step)
         self._ev_loop.loop()
     def run_next_step(self):
+        if self._restart_pending:
+            # the conf changed or a hard reboot was requested: restart
+            # from load_env() (when qemu is started, reset() already
+            # set self._step to 0)
+            self._restart_pending = False
+            self._step = 0
         step_method = getattr(self, self._steps[self._step])
         self._step += 1
         step_method()
