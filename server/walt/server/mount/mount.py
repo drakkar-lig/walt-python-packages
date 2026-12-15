@@ -7,6 +7,7 @@ from subprocess import CalledProcessError
 
 from walt.common.tools import failsafe_makedirs
 from walt.server.exttools import mount, buildah
+from walt.server.mount.fhandles import prepare_nfs_export
 from walt.server.mount.tools import (
         get_image_mount_container_name,
         get_image_mount_image_name,
@@ -75,6 +76,7 @@ def image_mount(log_print, image_id):
     with serialized_mounts():
         buildah_mount_path = buildah.mount(
             "--storage-opt", "mountopt=nfs_export=on", cont_name)
+    prepare_nfs_export(buildah_mount_path)
     # bind to mount_path
     failsafe_makedirs(mount_path)
     with serialized_mounts():
@@ -113,6 +115,7 @@ def node_rw_mount(log_print, node_mac, image_id, image_fullname):
     with serialized_mounts():
         buildah_mount_path = buildah.mount(
             "--storage-opt", "mountopt=nfs_export=on", cont_name)
+    prepare_nfs_export(buildah_mount_path)
     # if the container is old, restart the setup() procedure
     # to ensure any change in server code having occurred since this
     # existing container was created is taken into account.
