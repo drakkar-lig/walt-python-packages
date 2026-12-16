@@ -30,7 +30,7 @@ setup_info = {
         "idna==3.19",
         "ipaddress==1.0.23",
         "llvmlite==0.49.0",
-        "multidict==6.8.0",
+        "multidict==6.9.1",
         "netifaces==0.11.0",
         "numba==0.67.0",
         "numpy==2.4.6",
