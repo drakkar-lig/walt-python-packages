@@ -91,7 +91,7 @@ then
             "${run_options[@]}" \
             --cmd "exec /bin/walt-image-shell-start")
     echo "Note: the OS was started in a virtual environment."
-    echo "Run 'walt help show shells' for more info."
+    echo "Run 'walt help show image-shell' for more info."
     echo
     # 2- in an exec session, run the shell
     podman exec -it $container_id $shell || true
@@ -105,7 +105,7 @@ else
     # Run the container with just a single shell process.
     echo "Note: this is a limited virtual environment" \
                 "(with just the shell process)."
-    echo "Run 'walt help show shells' for more info."
+    echo "Run 'walt help show image-shell' for more info."
     echo
     # note: don't use exec here because we want to cleanup on exit.
     walt-run-container -it "${run_options[@]}" --cmd "exec $shell"
