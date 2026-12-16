@@ -10,7 +10,7 @@ if sys.version_info[0] == 2:
 
 setup_info = {
     "name": "walt-server",
-    "version": "11.0",
+    "version": "0.46",
     "install_requires": [
         "aiohappyeyeballs==2.7.1",
         "aiohttp==3.14.4",
@@ -55,10 +55,10 @@ setup_info = {
         "termaid==0.9.0",
         "typing-extensions==4.16.0",
         "urllib3==2.8.0",
-        "walt-client==11.0",
-        "walt-common==11.0",
-        "walt-doc==11.0",
-        "walt-virtual==11.0",
+        "walt-client==0.46",
+        "walt-common==0.46",
+        "walt-doc==0.46",
+        "walt-virtual==0.46",
         "yarl==1.25.1",
         "zope.event==6.2",
         "zope.interface==8.6",
