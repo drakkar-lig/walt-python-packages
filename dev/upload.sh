@@ -104,10 +104,10 @@ then
     # Real PyPI: let the user test wheel packages and upload them if ok
     echo
     echo "Wheel packages were generated successfully:"
-    ls -1 */dist/*.whl
+    ls -1 */dist/*${new_version}*.whl
     echo
     echo "You can test them and then perform the real upload to PyPI using:"
-    echo "$ twine upload $repo_option */dist/*"
+    echo "$ twine upload $repo_option */dist/*${new_version}*"
     echo
     if [ "$version_update_commit" -eq 1 ]
     then
@@ -123,7 +123,7 @@ then
     fi
 else
     # TestPyPI: do the upload
-    twine upload $repo_option */dist/*
+    twine upload $repo_option */dist/*${new_version}*
     echo """\
 Packages were uploaded to testpypi. At installation use:
 $ pip install --index-url https://pypi.org/simple --extra-index-url https://test.pypi.org/simple \
