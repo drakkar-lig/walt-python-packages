@@ -1,3 +1,5 @@
+import time
+
 from includes.common import (
     TEST_IMAGE_URL,
     define_test,
@@ -256,11 +258,62 @@ def test_api_node_set_run_failure():
     assert results[node.name].exit_status == 2
 
 
+@define_test("api node.run(stream=True)")
+def test_api_node_run_stream():
+    node = get_existing_vnode()
+    events = []
+    for evt in node.run("echo first; sleep 2; echo second; printf last", stream=True):
+        events.append((time.time(), evt))
+    # one event per line (the last one may not end with a newline),
+    # then the result (without the output)
+    assert [evt.event for t, evt in events] == ["output-fragment"] * 3 + ["end-of-run"]
+    assert [evt.fragment for t, evt in events[:3]] == ["first\n", "second\n", "last"]
+    assert all(evt.node == node for t, evt in events)
+    result = events[-1][1]
+    assert result.exit_status == 0
+    assert result.output is None
+    # the first line is received while the command is still running
+    assert events[-1][0] - events[0][0] > 1.5
+    assert "self.fragment: 'first\\n'" in repr(events[0][1])
+
+
+@define_test("api node.run(stream=True) failure")
+def test_api_node_run_stream_failure():
+    node = get_existing_vnode()
+    # check=True: the exception is raised after the last event
+    events = []
+    with expect_exception(NodeCmdFailedException) as exc_info:
+        for evt in node.run("echo failing; exit 3", stream=True):
+            events.append(evt)
+    assert [evt.event for evt in events] == ["output-fragment", "end-of-run"]
+    assert exc_info.exc.result is events[-1]
+    assert exc_info.exc.result.exit_status == 3
+    # check=False: no exception
+    events = list(node.run("exit 3", check=False, stream=True))
+    assert len(events) == 1 and events[0].exit_status == 3
+
+
+@define_test("api node_set.run(stream=True)")
+def test_api_node_set_run_stream():
+    node = get_existing_vnode()
+    nodes = api.nodes.get_nodes(node.name)
+    events = list(nodes.run("hostname", stream=True))
+    assert [evt.event for evt in events] == ["output-fragment", "end-of-run"]
+    assert all(evt.node == node for evt in events)
+    assert events[0].fragment.strip() == node.name
+    with expect_exception(NodeCmdFailedException) as exc_info:
+        for evt in nodes.run("exit 2", stream=True):
+            pass
+    assert exc_info.exc.results[node.name].exit_status == 2
+    # empty set
+    assert list(nodes.filter(name="__missing__node").run("true", stream=True)) == []
+
+
 @define_test("api repr(node.run) and repr(<result>)")
 def test_api_node_run_repr():
     node = get_existing_vnode()
     # short description in repr(node), full docstring in repr(node.run)
-    assert "self.run(cmd, check=True, force=False):" in repr(node)
+    assert "self.run(cmd, check=True, force=False, stream=False):" in repr(node)
     assert "exit_status" not in repr(node)
     assert "exit_status" in repr(node.run)
     res = node.run("true")

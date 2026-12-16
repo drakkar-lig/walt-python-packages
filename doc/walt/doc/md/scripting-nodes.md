@@ -49,7 +49,8 @@ Use `walt node boot vn23 <other-image>` if needed.
   - self.release(): Release ownership of this node
   - self.remove(force=False): Remove this virtual node
   - self.rename(new_name, force=False): Rename this virtual node
-  - self.run(cmd, check=True, force=False): Run a command on this node
+  - self.run(cmd, check=True, force=False, stream=False):
+      Run a command on this node
   - self.wait(timeout=-1): Wait until node is booted
 >
 >>>
@@ -87,7 +88,7 @@ Use api method `api.nodes.get_nodes()`:
   - self.keys(): Iterate over keys this set contains
   - self.reboot(force=False, hard_only=False): Reboot all nodes of this set
   - self.release(): Release ownership of all nodes in this set
-  - self.run(cmd, check=True, force=False):
+  - self.run(cmd, check=True, force=False, stream=False):
       Run a command on all nodes of this set
   - self.values(): Iterate over values this set contains
   - self.wait(timeout=-1): Wait until all nodes of this set are booted
@@ -149,7 +150,7 @@ One can also group individual nodes into a set by using binary-or operators:
   - self.keys(): Iterate over keys this set contains
   - self.reboot(force=False, hard_only=False): Reboot all nodes of this set
   - self.release(): Release ownership of all nodes in this set
-  - self.run(cmd, check=True, force=False):
+  - self.run(cmd, check=True, force=False, stream=False):
       Run a command on all nodes of this set
   - self.values(): Iterate over values this set contains
   - self.wait(timeout=-1): Wait until all nodes of this set are booted
@@ -198,7 +199,8 @@ Interacting with a given node is pretty obvious, as shown in this interactive se
   - self.reboot(force=False, hard_only=False): Reboot this node
   - self.release(): Release ownership of this node
   - self.rename(new_name, force=False): Rename this node
-  - self.run(cmd, check=True, force=False): Run a command on this node
+  - self.run(cmd, check=True, force=False, stream=False):
+      Run a command on this node
   - self.wait(timeout=-1): Wait until node is booted
 >
 >>> rpibp.reboot()
@@ -267,6 +269,7 @@ Unlike `walt node run`, the command never runs in a pseudo-terminal.
 
   read-only attributes:
   - self.cmd: 'uname -m'
+  - self.event: 'end-of-run'
   - self.exit_status: 0
   - self.node: <node rpibp>
   - self.output: 'armv6l\n'
@@ -299,7 +302,7 @@ ls: cannot access '/missing': No such file or directory
 >>>
 ```
 
-Method `<set-of-nodes>.run(cmd)` runs the command on each node of the set (one after the other)
+Method `<set-of-nodes>.run(cmd)` runs the command on all nodes of the set in parallel,
 and returns the set of results, indexed by node name:
 
 ```
@@ -328,6 +331,75 @@ and returns the set of results, indexed by node name:
 With `check=True` (the default), if the command fails on one or more nodes,
 exception `NodeCmdFailedException` is raised after the command has run on all nodes,
 and the set of results is available as attribute `results` of the exception.
+
+For commands running longer or printing much data, one may use `stream=True`.
+The method then returns a sequence of events:
+* One `output-fragment` event for each line of output
+* The result object as one final `end-of-run` event
+
+```
+>>> for evt in rpibp.run('dmesg', stream=True):
+...     print(evt)
+...
+< -- output of command on rpibp --
+
+  read-only attributes:
+  - self.event: 'output-fragment'
+  - self.fragment: '[    0.000000] Booting Linux on physical CPU 0x0\n'
+  - self.node: <node rpibp>
+>
+< -- output of command on rpibp --
+
+  read-only attributes:
+  - self.event: 'output-fragment'
+  - self.fragment: '[    0.000000] Linux version 6.12.47+rpt-rpi-v6 (builder@raspberry...
+  - self.node: <node rpibp>
+>
+
+[...]
+
+< -- result of command on rpibp --
+
+  read-only attributes:
+  - self.cmd: 'dmesg'
+  - self.event: 'end-of-run'
+  - self.exit_status: 0
+  - self.node: <node rpibp>
+  - self.output: None
+>
+```
+
+The result object (the `end-of-run` event) has its attribute `output` set to `None` in this case.
+
+With a set of nodes, the events of all nodes are mixed: use attribute `node` of
+each event to know where it comes from.
+
+```
+>>> for evt in nodes.run("for i in 1 2; do echo $i; sleep 1; done", stream=True):
+...     if evt.event == "output-fragment":
+...         print(f"{evt.node.name}: {evt.fragment}", end="")
+...     else:
+...         print(f"{evt.node.name}: exit status {evt.exit_status}")
+...
+rpi2b: 1
+rpibp: 1
+rpi2b: 2
+rpibp: 2
+rpibp: exit status 0
+rpi2b: exit status 0
+>>>
+```
+
+With `check=True`, the exception is raised after the last event.
+If the script stops reading the events before the end, the command is interrupted
+the next time it writes output (a command which writes nothing continues running
+on the node until it ends).
+
+As an alternative to using `run()` methods with `stream=True`, one may consider
+editing the OS image and automating the startup of a background process
+(e.g., make it an OS service).
+If this process emits WalT log lines, they can be easily retrieved from a python
+script (see below), either in realtime or later.
 
 
 ## Working with logs

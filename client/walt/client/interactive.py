@@ -286,12 +286,9 @@ def run_image_shell_prompt(image_fullname, container_name):
 
 
 
-def run_node_cmd(node_ip, cmdargs, ssh_tty, capture_output,
-                 return_status_and_output=False, **client_kwargs):
+def run_node_cmd(node_ip, cmdargs, ssh_tty, capture_output):
     """Run a command on a node. Return its output if capture_output is True,
-       otherwise its exit status. If return_status_and_output is True, return
-       a tuple (exit_status, output) instead (output is None if
-       capture_output is False)."""
+       otherwise its exit status."""
     client = PromptClient(
         Requests.REQ_NODE_CMD,
         node_ip=node_ip,
@@ -299,17 +296,89 @@ def run_node_cmd(node_ip, cmdargs, ssh_tty, capture_output,
         ssh_tty=ssh_tty,
         capture_output=capture_output,
         get_exit_status=True,
-        **client_kwargs
     )
     output = client.run()
-    exit_status = client.exit_status
-    if exit_status is None:
-        exit_status = UNKNOWN_EXIT_STATUS
-    if return_status_and_output:
-        return exit_status, output
     if capture_output:
         return output
-    return exit_status
+    if client.exit_status is None:
+        return UNKNOWN_EXIT_STATUS
+    return client.exit_status
+
+
+class _OutputCollector:
+    """Output buffer of ExitStatusFilter, for iter_node_cmd_outputs()"""
+
+    def __init__(self):
+        self._chunks = []
+
+    def write(self, data):
+        if len(data) > 0:
+            self._chunks.append(data)
+
+    def flush(self):
+        pass
+
+    def pop(self):
+        data = b"".join(self._chunks)
+        self._chunks = []
+        return data
+
+
+def iter_node_cmd_outputs(cmds):
+    """Run commands on nodes in parallel, without a tty, and with an empty
+       standard input (for the python API).
+       cmds: dict {key: (node_ip, cmd)}.
+       Generate ("output", key, <bytes>) tuples as the output arrives (stdout
+       and stderr merged), and ("end", key, <exit-status>) when a command
+       ends. If the generator is closed early, the connections are closed."""
+    sessions = {}
+    try:
+        for key, (node_ip, cmd) in cmds.items():
+            client = PromptClient(
+                Requests.REQ_NODE_CMD,
+                node_ip=node_ip,
+                cmdargs=(cmd,),
+                ssh_tty=False,
+                get_exit_status=True,
+                tty_mode=False,
+                forward_stdin=False,
+            )
+            collector = _OutputCollector()
+            status_filter = ExitStatusFilter(collector, client.exit_status_marker)
+            sessions[client.sock_file] = (key, collector, status_filter)
+        while len(sessions) > 0:
+            timeout = None
+            if any(f.holds_partial_marker() for _, _, f in sessions.values()):
+                timeout = EXIT_STATUS_HOLD_DELAY
+            fds = list(sessions)
+            rlist, wlist, elist = select(fds, [], fds, timeout)
+            if len(rlist) == 0 and len(elist) == 0:
+                # timeout: release the bytes held by the status filters
+                for key, collector, status_filter in sessions.values():
+                    status_filter.release_held()
+                    data = collector.pop()
+                    if len(data) > 0:
+                        yield ("output", key, data)
+                continue
+            for sock_file in set(rlist) | set(elist):
+                key, collector, status_filter = sessions[sock_file]
+                ended = (sock_file not in rlist or
+                         read_and_copy(sock_file, status_filter) is False)
+                if ended:
+                    status_filter.end()
+                data = collector.pop()
+                if len(data) > 0:
+                    yield ("output", key, data)
+                if ended:
+                    del sessions[sock_file]
+                    sock_file.close()
+                    exit_status = status_filter.exit_status
+                    if exit_status is None:
+                        exit_status = UNKNOWN_EXIT_STATUS
+                    yield ("end", key, exit_status)
+    finally:
+        for sock_file in sessions:
+            sock_file.close()
 
 
 def run_device_ping(device_ip):

@@ -67,7 +67,13 @@ class APINodeCmdResult(APIObjectBase):
 
     def __init__(self, node, cmd, exit_status, output):
         super().__init__()
-        self._info = dict(node=node, cmd=cmd, exit_status=exit_status, output=output)
+        self._info = dict(
+            event="end-of-run",
+            node=node,
+            cmd=cmd,
+            exit_status=exit_status,
+            output=output,
+        )
 
     def __get_remote_info__(self):
         return self._info
@@ -79,6 +85,26 @@ class APINodeCmdResult(APIObjectBase):
     def __repr__(self, level=0):
         if level == 1:
             return f"<exit status {self._info['exit_status']}>"
+        return super().__repr__(level)
+
+
+class APINodeCmdOutputFragment(APIObjectBase):
+    """Output line of a command run on a node (see <node>.run(stream=True))"""
+
+    def __init__(self, node, fragment):
+        super().__init__()
+        self._info = dict(event="output-fragment", node=node, fragment=fragment)
+
+    def __get_remote_info__(self):
+        return self._info
+
+    @property
+    def __dynamic_doc__(self):
+        return f"output of command on {self._info['node'].name}"
+
+    def __repr__(self, level=0):
+        if level == 1:
+            return f"<output {self._info['fragment']!r}>"
         return super().__repr__(level)
 
 
@@ -152,33 +178,99 @@ class Tools:
             raise OperationFailedException("Rebooting the nodes failed")
 
     @staticmethod
-    def run(nodes, cmd, force):
+    def run(nodes, cmd, force, stream):
+        """Run cmd on the nodes in parallel. If stream is False, return the
+           set of results indexed by node name, otherwise a generator of
+           events (output fragments of all nodes, and the result of each node
+           when its command ends)."""
         import shlex
-
-        from walt.client.interactive import run_node_cmd
 
         if not isinstance(cmd, str):
             cmd = shlex.join(cmd)
         nodes = sorted(nodes, key=lambda n: n.name)
-        results = APINodeCmdResults()
-        if len(nodes) == 0:
-            return results
-        for n in nodes:
-            n._check_owned_or_force(force)
-        Tools.wait(nodes, -1)
-        # nodes are booted now, ensure we have up-to-date IPs
-        __info_cache__.refresh()
-        for n in nodes:
-            # note: unlike "walt node run", we never use a tty and we do
-            # not forward stdin (the command gets an empty input).
-            exit_status, output = run_node_cmd(
-                n.ip, (cmd,), False, True,
-                return_status_and_output=True,
-                tty_mode=False, forward_stdin=False,
+        if len(nodes) > 0:
+            for n in nodes:
+                n._check_owned_or_force(force)
+            Tools.wait(nodes, -1)
+            # nodes are booted now, ensure we have up-to-date IPs
+            __info_cache__.refresh()
+        events = Tools.iter_run_events(nodes, cmd, keep_output=not stream)
+        if stream:
+            return events
+        results = APINodeCmdResults((n.name, None) for n in nodes)  # sorted
+        for evt in events:
+            if evt.event == "end-of-run":
+                results[evt.node.name] = evt
+        return APIObjectRegistry(results, "Results of command on nodes")
+
+    @staticmethod
+    def iter_run_events(nodes, cmd, keep_output):
+        import codecs
+
+        from walt.client.interactive import iter_node_cmd_outputs
+
+        # note: unlike "walt node run", we never use a tty and we do
+        # not forward stdin (the command gets an empty input).
+        cmds = {n.name: (n.ip, cmd) for n in nodes}
+        nodes = {n.name: n for n in nodes}
+        decoders = defaultdict(
+            lambda: codecs.getincrementaldecoder("utf-8")(errors="replace")
+        )
+        pending = defaultdict(str)  # last line of output, not complete yet
+        outputs = defaultdict(list)
+        for evt_type, name, value in iter_node_cmd_outputs(cmds):
+            node = nodes[name]
+            if evt_type == "output":
+                lines = (pending[name] + decoders[name].decode(value)).split("\n")
+                pending[name] = lines[-1]
+                fragments = [line + "\n" for line in lines[:-1]]
+            else:  # "end"
+                last = pending.pop(name, "") + decoders[name].decode(b"", final=True)
+                fragments = [last] if len(last) > 0 else []
+            for fragment in fragments:
+                if keep_output:
+                    outputs[name].append(fragment)
+                yield APINodeCmdOutputFragment(node, fragment)
+            if evt_type == "end":
+                output = "".join(outputs.pop(name, ())) if keep_output else None
+                yield APINodeCmdResult(node, cmd, value, output)
+
+    @staticmethod
+    def check_run_results(results, single_node):
+        failed = sorted(name for name, res in results.items() if res.exit_status != 0)
+        if len(failed) == 0:
+            return
+        if single_node:
+            result = results[failed[0]]
+            raise NodeCmdFailedException(
+                f"Command failed on node {failed[0]}"
+                f" (exit status {result.exit_status})",
+                result=result,
             )
-            output = output.decode("utf-8", errors="replace")
-            results[n.name] = APINodeCmdResult(n, cmd, exit_status, output)
-        return results
+        raise NodeCmdFailedException(
+            "Command failed on node(s) " + ", ".join(failed), results=results
+        )
+
+    @staticmethod
+    def iter_and_check_run_events(events, single_node):
+        results = {}
+        for evt in events:
+            yield evt
+            if evt.event == "end-of-run":
+                results[evt.node.name] = evt
+        results = APINodeCmdResults(sorted(results.items()))
+        results = APIObjectRegistry(results, "Results of command on nodes")
+        Tools.check_run_results(results, single_node)
+
+    @staticmethod
+    def run_and_check(nodes, cmd, check, force, stream, single_node):
+        res = Tools.run(nodes, cmd, force, stream)
+        if not check:
+            return res
+        if stream:
+            return Tools.iter_and_check_run_events(res, single_node)
+        Tools.check_run_results(res, single_node)
+        return res
 
     @staticmethod
     def wait(nodes, timeout):
@@ -269,13 +361,14 @@ class APINodeFactory:
                 """Wait until node is booted"""
                 Tools.wait((self,), timeout)
 
-            def run(self, cmd, check=True, force=False):
+            def run(self, cmd, check=True, force=False, stream=False):
                 """Run a command on this node
 
                 cmd: the command line (str), or a list of command arguments.
                 check: if True, raise NodeCmdFailedException if the exit status is not 0
                   (the result is then available as attribute 'result' of the exception).
                 force: allow running the command on a node owned by someone else.
+                stream: if True, return a generator of events (see below).
 
                 Like "walt node run", this method waits for the node to be booted.
                 Unlike "walt node run", the command never runs in a pseudo-terminal,
@@ -283,15 +376,16 @@ class APINodeFactory:
 
                 Return a result object with attributes exit_status and output
                 (output of the command, with stdout and stderr merged).
+
+                With stream=True, the generator yields an event object for each
+                line of output (event='output-fragment', attribute fragment), and
+                at the end the result object (event='end-of-run', output=None).
+                If check is True, the exception is raised after this last event.
                 """
-                result = Tools.run((self,), cmd, force)[self.name]
-                if check and result.exit_status != 0:
-                    raise NodeCmdFailedException(
-                        f"Command failed on node {self.name}"
-                        f" (exit status {result.exit_status})",
-                        result=result,
-                    )
-                return result
+                res = Tools.run_and_check((self,), cmd, check, force, stream, True)
+                if stream:
+                    return res
+                return res[self.name]
 
             def get_logs(self, realtime=False, history=None, timeout=-1):
                 """Iterate over historical or realtime logs"""
@@ -382,7 +476,7 @@ class APISetOfNodesFactory:
                 """Wait until all nodes of this set are booted"""
                 Tools.wait(self, timeout)
 
-            def run(self, cmd, check=True, force=False):
+            def run(self, cmd, check=True, force=False, stream=False):
                 """Run a command on all nodes of this set
 
                 cmd: the command line (str), or a list of command arguments.
@@ -390,24 +484,21 @@ class APISetOfNodesFactory:
                   on one or more nodes (the set of results is then available as
                   attribute 'results' of the exception).
                 force: allow running the command on a node owned by someone else.
+                stream: if True, return a generator of events (see <node>.run()).
 
                 Like "walt node run", this method waits for the nodes to be booted.
                 Unlike "walt node run", the command never runs in a pseudo-terminal,
                 and gets an empty standard input.
 
-                The command is run on each node, one after the other (if check is
-                True, the exception is raised after the command has run on all nodes).
-                Return the set of results, indexed by node name (see <node>.run()).
+                The command runs on all nodes in parallel. Return the set of
+                results, indexed by node name (see <node>.run()).
+
+                With stream=True, the events of all nodes are mixed (each event
+                has a 'node' attribute), and the result object of a node is yielded
+                when its command ends. If check is True, the exception is raised
+                after the last of these result objects.
                 """
-                results = Tools.run(self, cmd, force)
-                results = APIObjectRegistry(results, "Results of command on nodes")
-                failed = sorted(n for n, res in results.items() if res.exit_status != 0)
-                if check and len(failed) > 0:
-                    raise NodeCmdFailedException(
-                        "Command failed on node(s) " + ", ".join(failed),
-                        results=results,
-                    )
-                return results
+                return Tools.run_and_check(self, cmd, check, force, stream, False)
 
             def get_logs(self, realtime=False, history=None, timeout=-1):
                 """Iterate over historical or realtime logs"""
