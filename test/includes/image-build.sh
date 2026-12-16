@@ -11,6 +11,9 @@ test_walt_image_build() {
     # build from dir
     cd $tmpdir
     git clone $IMAGE_BUILD_GIT_URL .
+    # make the build context unique, otherwise the layer cache of a
+    # previous run would skip the build steps, 'RUN --on-node' included
+    date +%s%N > testfile
     walt image build --from-dir . \
         --file Dockerfile --target final \
         --with-node $(test_suite_node) $image_name_dir

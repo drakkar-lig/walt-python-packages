@@ -1,4 +1,5 @@
 import tempfile
+import time
 from pathlib import Path
 
 from includes.common import (
@@ -27,6 +28,9 @@ def test_walt_image_build():
         tmpdir = Path(tmpdirname)
         # build from dir
         do(f"git clone {IMAGE_BUILD_GIT_URL} {tmpdirname}")
+        # make the build context unique, otherwise the layer cache of a
+        # previous run would skip the build steps, 'RUN --on-node' included
+        (tmpdir / "testfile").write_text(f"{time.time_ns()}\n")
         api.images.build(image_name_dir, tmpdir,
                          with_node=node,
                          dockerfile_path=(tmpdir / "Dockerfile"))

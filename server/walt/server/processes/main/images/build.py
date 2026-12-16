@@ -4,6 +4,8 @@ import os
 import signal
 from pathlib import Path
 
+import numpy as np
+
 from walt.common.netsetup import NetSetup
 from walt.server.const import SSH_NODE_COMMAND
 from walt.server.workflow import Workflow
@@ -237,7 +239,8 @@ class ImageBuildSession(object):
 
     def _wf_ibron_reboot_node(self, wf, requester, node, **env):
         wf.update_env(
-            nodes=[node],
+            # wf_reboot_nodes() expects a numpy recarray of nodes
+            nodes=np.array([node]).view(np.recarray),
             hard_only=False,
             reboot_cause="Dockerfile 'RUN --on-node <cmd>'",
             requester=None,
