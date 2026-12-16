@@ -10,9 +10,9 @@ if sys.version_info[0] == 2:
 
 setup_info = {
     "name": "walt-client",
-    "version": "11.0",
-    "install_requires": ["plumbum>=1.7.2", "walt-common==11.0", "walt-doc==11.0"],
-    "extras_require": {"g5k": ["walt-client-g5k==11.0"]},
+    "version": "0.45",
+    "install_requires": ["plumbum>=1.7.2", "walt-common==0.45", "walt-doc==0.45"],
+    "extras_require": {"g5k": ["walt-client-g5k==0.45"]},
     "author": "WalT developers",
     "author_email": "walt-contact@univ-grenoble-alpes.fr",
     "keywords": "WalT testbed",

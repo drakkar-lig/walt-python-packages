@@ -10,7 +10,7 @@ if sys.version_info[0] == 2:
 
 setup_info = {
     "name": "walt-common",
-    "version": "11.0",
+    "version": "0.45",
     "install_requires": [
         "plumbum>=1.7.2",
         "requests>=2.21.0",
