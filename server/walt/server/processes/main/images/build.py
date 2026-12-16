@@ -54,6 +54,7 @@ class ImageBuildSession(object):
         self._ibron_wf = None
         self._ibron_orig_netsetup = None
         self._ibron_attached_node = False
+        self._ibron_detaching = False
 
     def record_session_id(self, session_id):
         self.session_id = session_id
@@ -213,10 +214,22 @@ class ImageBuildSession(object):
         wf.next()
 
     def _wf_ibron_detach_node(self, wf, node, **env):
+        # Reboot the node before removing the export of its root filesystem:
+        # otherwise the node loses its rootfs (nbfsd closes the mount of
+        # clients no longer allowed) and cannot handle the soft-reboot
+        # request; it only reboots much later (e.g., on kernel panic).
+        # The node needs a few seconds to restart its bootloader and
+        # request boot files, so the export is updated in time.
+        self._ibron_detaching = True
+        wf.insert_steps([self._wf_ibron_reboot_node,
+                         self._wf_ibron_unset_export,
+                         self.exports.wf_update])
+        wf.next()
+
+    def _wf_ibron_unset_export(self, wf, node, **env):
         self.exports.unset_image_build_export(node.mac)
         self._ibron_attached_node = False
-        wf.insert_steps([self.exports.wf_update,
-                         self._wf_ibron_reboot_node])
+        self._ibron_detaching = False
         wf.next()
 
     def _wf_ibron_ensure_netsetup_nat(self, wf, node, **env):
@@ -290,6 +303,10 @@ class ImageBuildSession(object):
         # it is *not* called after each "RUN --on-node <cmd>" directive!
         if self._ibron_task is not None:
             self._ibron_task.interrupt()
+        if self._ibron_detaching:
+            # the workflow is detaching the node (rebooting it and then
+            # removing the export): let it complete these steps.
+            return
         if self._ibron_wf is not None:
             self._ibron_wf.interrupt()
             node = self._ibron_get_node()
