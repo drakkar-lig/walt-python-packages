@@ -11,7 +11,8 @@ which twine >/dev/null || {
 fix_binary_package_tag() {
     subpackage="$1"
     whl=$subpackage/dist/*.whl
-    platform_tag=$(auditwheel show $whl | grep -o 'manylinux_[0-9]*_[0-9]*_x86_64')
+    platform_tag=$(auditwheel show $whl | \
+                   grep -o 'manylinux_[0-9]*_[0-9]*_x86_64' -m 1)
     wheel tags --remove --platform-tag $platform_tag $whl
 }
 
