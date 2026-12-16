@@ -256,7 +256,7 @@ If this file is found in the image, walt server will bind-mount it at `/proc/cpu
 
 By default, `walt image shell` is just implemented by running a shell (`bash` or `sh`) in a container created from the image.
 On user exit, the changes are saved as a new image.
-But this basic virtual environment with only the shell process is too minimalist for some cases. See [`walt help show shells`](shells.md) for more details.
+But this basic virtual environment with only the shell process is too minimalist for some cases. See [`walt help show image-shell`](image-shell.md) for more details.
 
 As an alternative, you can add support for an advanced virtual environment in `walt image shell`, where the OS init is started when the shell starts, and shut down when it exits.
 For this, provide the following files with execution bits set:

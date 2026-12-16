@@ -73,6 +73,7 @@ WalT provides:
 
 For details, see:
 * [`walt help show shells`](shells.md)
+* [`walt help show image-shell`](image-shell.md)
 * [`walt help show node-cp`](node-cp.md)
 * [`walt help show image-build`](image-build.md)
 * [`walt help show image-cp`](image-cp.md)

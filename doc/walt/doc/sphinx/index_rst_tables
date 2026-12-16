@@ -51,6 +51,7 @@ Full table of Contents
    :maxdepth: 1
    :caption: Using images
 
+   image-shell
    image-build
    image-cp
    default-images

@@ -19,8 +19,8 @@ and then save the current node state as a new WalT image.
 
 Modifying an OS image using `walt image shell` is sometimes challenging because this
 command works in a "linux container" environment, not on a real node.
-See [`walt help show shells`](shells.md) for more info.
-Because of this, a small set of operations may not work or not be allowed.
+Because of this, a small set of operations may not work or not be allowed
+(see [`walt help show image-shell`](image-shell.md)).
 In this case, making the changes directly on a node and then saving the OS image with
 `walt node save` is a handy workaround.
 
