@@ -40,8 +40,30 @@ test_walt_image_build() {
         exit 1
     fi
 
+    # kill the client during a 'RUN --on-node' command, and verify that
+    # the server reboots the node on its own image
+    mkdir $tmpdir/killed-build
+    {
+        echo "FROM waltplatform/pc-x86-64-default"
+        echo "RUN --on-node echo running-$(date +%s%N); sleep 300"
+    } > $tmpdir/killed-build/Dockerfile
+    walt image build --from-dir $tmpdir/killed-build \
+        --with-node $(test_suite_node) ${image_name_dir}-killed \
+        > $tmpdir/killed-build.log 2>&1 < /dev/null &
+    client_pid=$!
+    timeout 180 sh -c \
+        "until grep '^running-' $tmpdir/killed-build.log; do sleep 1; done"
+    kill -TERM $client_pid
+    sleep 5  # let the server detect it and reboot the node
+    timeout 180 walt node wait $(test_suite_node)
+    if walt node run $(test_suite_node) ls /.run-on-node.sh
+    then
+        echo "Failed: node still on the image of the killed build" >&2
+        exit 1
+    fi
+
     # cleanup
     walt node remove $(test_suite_node)
-    rm -rf tmpdir
+    rm -rf $tmpdir
 }
 

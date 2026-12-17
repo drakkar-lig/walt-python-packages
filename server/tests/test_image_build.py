@@ -1,7 +1,11 @@
-"""Unit tests of the mounts related to image builds."""
+"""Unit tests of the image build sessions and of the related mounts."""
+import signal
+import subprocess
+
 import numpy as np
 
 from walt.server.mount import tools
+from walt.server.processes.main.images.build import ImageBuildSession
 
 IMAGE_ID = "a" * 64
 BUILD_ID = "b" * 64
@@ -29,3 +33,30 @@ def test_detect_mounts(monkeypatch):
     assert list(image_mounts.image_id) == [IMAGE_ID]
     assert list(build_mounts.build_id) == [BUILD_ID]
     assert node_rw_mounts.tolist() == [(MAC, IMAGE_ID, "user/image:latest")]
+
+
+def make_session(pid_file):
+    session = ImageBuildSession.__new__(ImageBuildSession)
+    session._pid_file = pid_file
+    session._ibron_task = None
+    session._ibron_wf = None
+    session._ibron_detaching = False
+    return session
+
+
+def test_cleanup_stops_running_command(tmp_path):
+    # the client was killed while a RUN command was running
+    proc = subprocess.Popen(["sleep", "60"])
+    pid_file = tmp_path / "pid"
+    pid_file.write_text(f"{proc.pid}\n")
+    try:
+        make_session(str(pid_file)).cleanup()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+    finally:
+        proc.kill()
+
+
+def test_cleanup_no_running_command(tmp_path):
+    # podman removed the pid file at the end of the RUN command
+    make_session(str(tmp_path / "pid")).cleanup()
+    make_session(None).cleanup()

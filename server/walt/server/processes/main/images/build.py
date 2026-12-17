@@ -306,6 +306,8 @@ class ImageBuildSession(object):
         # either after a successful run or in case of user interrupt.
         # keep in mind that in the case of image-build-run-on-node,
         # it is *not* called after each "RUN --on-node <cmd>" directive!
+        # If the client was killed, a RUN command may still be running.
+        self.interrupt()
         if self._ibron_task is not None:
             self._ibron_task.interrupt()
             self._ibron_task = None
@@ -336,7 +338,8 @@ class ImageBuildSession(object):
             try:
                 pid = int(Path(self._pid_file).read_text().strip())
                 os.kill(pid, signal.SIGKILL)
-                print(f"killed pid {pid} of image build session "
-                      "upon client request")
+                print(f"killed pid {pid} of image build session")
             except Exception:
+                # no RUN command is running (podman removes the pid file
+                # when the command ends)
                 pass
