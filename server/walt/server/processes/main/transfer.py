@@ -280,7 +280,8 @@ def _wf_save_dst_parent_type(wf, ftype, **env):
 def docker_wrap_cmd(cmd, container_name, image_fullname,
                     input_needed=False, **env):
     walt_tar_send = script_path("walt-tar-send")
-    cmd_sync_sync = f"{cmd}; sync; sync"
+    # preserve the exit status of the command
+    cmd_sync_sync = f"{cmd}; status=$?; sync; sync; exit $status"
     args = ["walt-run-container"]
     if input_needed:
         args += ["-i"]
@@ -440,7 +441,9 @@ def format_node_to_booted_image_transfer_cmd(src_path, **params):
                         TarReceiveCommand(**env),
                         input_needed=True,
                         **env)
-    return node_send_cmd + " | " + image_recv_cmd
+    # detect a failure on any side
+    return shlex.join(["bash", "-o", "pipefail", "-c",
+                       node_send_cmd + " | " + image_recv_cmd])
 
 
 def format_node_diff_dump_command(node_ip, boot_mode):

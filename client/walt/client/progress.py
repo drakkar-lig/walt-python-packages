@@ -11,18 +11,19 @@ class ProgressMessageProcess(Process):
         self.message = message
         self.queue = Queue()
         self.parent_pid = os.getpid()
+        self.failed = False
 
     def __enter__(self):
         self.start()
         return self
 
     def __exit__(self, type, value, traceback):
-        if type is None:
-            status = "done"
-        elif issubclass(type, KeyboardInterrupt):
+        if type is not None and issubclass(type, KeyboardInterrupt):
             status = "interrupted"
-        else:
+        elif type is not None or self.failed:
             status = "failed"
+        else:
+            status = "done"
         self.queue.put((0, status))
         self.join()
 
@@ -62,6 +63,9 @@ class ProgressMessageProcess(Process):
                 elif isinstance(req[1], bytes):
                     out.buffer.write(req[1])
                 out.flush()
+
+    def set_failed(self):
+        self.failed = True
 
     def print_stdout(self, msg):
         self.queue.put((1, msg))

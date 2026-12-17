@@ -377,35 +377,39 @@ class WalTImageCp(WalTApplication):
         with ClientToServerLink() as server:
             info = server.validate_image_cp(src, dst)
             if info is None:
-                return
+                return False
             if info["status"] == "NEEDS_CONFIRM":
                 if confirm():
                     info["status"] = "OK"
                 else:
-                    return  # give up
+                    return False  # give up
             if info["status"] == "FAILED":
-                return
+                return False
             session_info = server.create_image_shell_session(
                 info["image_name"], "file transfer"
             )
             if session_info is None:
-                return  # issue already reported
+                return False  # issue already reported
             info.update(**session_info)
             from walt.client.transfer import run_transfer_with_image
             try:
-                run_transfer_with_image(**info)
+                if not run_transfer_with_image(**info):
+                    # (if the client was sending, the image is not modified)
+                    return False
                 if info["client_operand_index"] == 0:
                     # client was sending -> image has been modified
                     # save the image under the same name
-                    server.image_shell_session_save(
+                    status = server.image_shell_session_save(
                         conf.walt.username,
                         session_info["session_id"],
                         session_info["default_new_name"],
                         True,
                     )
+                    return status == "OK_SAVED"
             except (KeyboardInterrupt, EOFError):
                 print()
                 print("Aborted.")
+                return False
 
 
 @WalTImage.subcommand("squash")

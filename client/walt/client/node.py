@@ -422,7 +422,7 @@ class WalTNodeCp(WalTApplication):
             else:
                 from walt.client.transfer import run_transfer_with_node
                 try:
-                    run_transfer_with_node(**info)
+                    return run_transfer_with_node(**info)
                 except (KeyboardInterrupt, EOFError):
                     print()
                     print("Aborted.")
