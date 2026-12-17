@@ -1,7 +1,9 @@
+import io
 import select
 import socket
 import tarfile
 
+from walt.client.interactive import ExitStatusFilter, new_exit_status_marker
 from walt.client.link import connect_to_tcp_server
 from walt.client.progress import ProgressMessageProcess
 from walt.common.tcp import Requests, write_pickle, MyPickle as pickle
@@ -12,7 +14,7 @@ def run_transfer_with_image(client_operand_index, **kwargs):
         req_id = Requests.REQ_TAR_TO_IMAGE
     else:
         req_id = Requests.REQ_TAR_FROM_IMAGE
-    run_file_transfer(
+    return run_file_transfer(
         req_id=req_id, client_operand_index=client_operand_index, **kwargs
     )
 
@@ -22,7 +24,7 @@ def run_transfer_with_node(client_operand_index, **kwargs):
         req_id = Requests.REQ_TAR_TO_NODE
     else:
         req_id = Requests.REQ_TAR_FROM_NODE
-    run_file_transfer(
+    return run_file_transfer(
         req_id=req_id, client_operand_index=client_operand_index, **kwargs
     )
 
@@ -54,14 +56,64 @@ def run_transfer_for_image_build(src_dir, **kwargs):
     )
 
 
-class DefaultMessageReader:
-    @staticmethod
-    def read_message(sock_file):
+class CommandOutputReader:
+    """Display the output of the remote command receiving our data, and
+       retrieve the exit status the server writes at its end."""
+
+    def __init__(self, message_thread, marker):
+        self.message_thread = message_thread
+        self.status_filter = ExitStatusFilter(self, marker)
+        self.partial_line = b""
+
+    def read_message(self, sock_file):
         chunk = sock_file.read(4096)
-        if len(chunk) == 0:
-            return None
-        else:
-            return chunk.decode("utf-8")
+        return None if len(chunk) == 0 else chunk
+
+    def on_message(self, message_thread, chunk):
+        self.status_filter.write(chunk)
+
+    # methods called by the filter
+    def write(self, data):
+        # print complete lines only, otherwise the progress indicator could
+        # be displayed in the middle of a line
+        lines, eol, self.partial_line = (
+                self.partial_line + data).rpartition(b"\n")
+        if len(eol) > 0:
+            self.message_thread.print_stdout(lines + eol)
+
+    def flush(self):
+        if len(self.partial_line) > 0:
+            self.message_thread.print_stdout(self.partial_line + b"\n")
+            self.partial_line = b""
+
+    def succeeded(self):
+        self.status_filter.end()
+        return self.status_filter.exit_status == 0
+
+
+class ArchiveReader:
+    """File object for reading the archive the remote command sends, and
+       then the exit status the server writes after it."""
+
+    def __init__(self, sock_file, marker):
+        self.sock_file = sock_file
+        self.marker = marker
+        self.tail = b""
+
+    def read(self, size):
+        # the tarfile module reads large blocks, so it may read the exit
+        # status together with the end of the archive: save the last bytes.
+        data = self.sock_file.read(size)
+        self.tail = (self.tail + data)[-2 * len(self.marker):]
+        return data
+
+    def succeeded(self):
+        while len(self.read(4096)) > 0:
+            pass
+        status_filter = ExitStatusFilter(io.BytesIO(), self.marker)
+        status_filter.write(self.tail)
+        status_filter.end()
+        return status_filter.exit_status == 0
 
 
 class PickleMessageReader:
@@ -153,6 +205,13 @@ def run_transfer(
     progress_message="Transfering...",
     **params
 ):
+    """Run the transfer and return True if it succeeded, False otherwise."""
+    # if the caller does not handle the messages of the server, then the
+    # server runs a plain command: request its exit status.
+    use_exit_status = (read_message is None)
+    if use_exit_status:
+        marker_param, marker = new_exit_status_marker()
+        params.update(exit_status_marker=marker_param)
     # connect to server
     f = connect_to_tcp_server()
     # send the request id
@@ -167,13 +226,10 @@ def run_transfer(
             if client_operand_index == 0:
                 # client is sending
                 # ensure we know how to handle incoming messages
-                if read_message is None:
-                    read_message = DefaultMessageReader.read_message
-                if on_message is None:
-
-                    def on_message(msg_thd, msg):
-                        return msg_thd.print_stdout(msg)
-
+                if use_exit_status:
+                    output_reader = CommandOutputReader(message_thread, marker)
+                    read_message = output_reader.read_message
+                    on_message = output_reader.on_message
                 writer = SmartWriter(f, message_thread, read_message, on_message)
                 with tarfile.open(mode="w|", fileobj=writer) as archive:
                     add_archive_member(archive)
@@ -183,13 +239,19 @@ def run_transfer(
                 writer.wait_remote_close()
                 # ok done
                 writer.close()
-                return writer.get_status()
+                ok = writer.get_status()
+                if use_exit_status:
+                    ok = output_reader.succeeded()
             else:
                 # client is receiving
-                with tarfile.open(mode="r|", fileobj=f) as archive:
+                reader = ArchiveReader(f, marker)
+                with tarfile.open(mode="r|", fileobj=reader) as archive:
                     archive.extractall(path=params["dst_dir"])
-                return True
-    except OSError as e:
+                ok = reader.succeeded()
+            if not ok:
+                message_thread.set_failed()
+            return ok
+    except (OSError, tarfile.TarError) as e:
         print(e)
         return False
     finally:

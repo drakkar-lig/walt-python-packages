@@ -155,6 +155,10 @@ in `common/walt/common/tcp.py`. Note: some of them are used by the nodes, not by
 clients (e.g., `REQ_NEW_INCOMING_LOGS`, `REQ_FAKE_TFTP_GET`).
 
 This kind of communication is also used for implementing remote shells or file transfers.
+In these cases the server runs a command connected to the socket. If the client needs the
+exit status of this command, it sends a random parameter `exit_status_marker`: the server
+then writes this marker and the exit status after the command output (see
+`ExitStatusFilter` in `client/walt/client/interactive.py`).
 
 
 ## Information about complex code parts

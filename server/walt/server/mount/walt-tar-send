@@ -18,11 +18,16 @@ else
 	# let's copy src to a temp directory with appropriate name
 	tmp_dir=$(mktemp -d)
 	cd "${src_parent}"
-	tar c "${src_name}" | {
+	{
+		tar c "${src_name}" || touch "$tmp_dir/.tar-failed"
+	} | {
 		cd $tmp_dir
 		tar x
 		mv "${src_name}" "$dst_name"
 		tar c "$dst_name"
 	}
+	status=0
+	[ ! -e "$tmp_dir/.tar-failed" ] || status=1
 	rm -rf $tmp_dir
+	exit $status
 fi

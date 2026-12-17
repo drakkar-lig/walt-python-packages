@@ -26,6 +26,13 @@ Type \\dt for a list of tables.
 EXIT_STATUS_HOLD_DELAY = 0.05
 
 
+def new_exit_status_marker():
+    """Return a random marker, as a request parameter and as found in output."""
+    marker = f"__WALT_EXIT_STATUS_{secrets.token_hex(16)}__"
+    # the server writes a NUL byte before the marker, see ExitStatusFilter
+    return marker, b"\x00" + marker.encode("ascii")
+
+
 class ExitStatusFilter:
     """Output filter removing the exit status line the server writes at the
        end of the output of a command (see EXIT_STATUS_WRAPPER on server side).
@@ -106,11 +113,8 @@ class PromptClient(object):
         if get_exit_status:
             # ask the server to write the exit status of the command at the
             # end of its output, after this random marker.
-            marker = f"__WALT_EXIT_STATUS_{secrets.token_hex(16)}__"
+            marker, self.exit_status_marker = new_exit_status_marker()
             params.update(exit_status_marker=marker)
-            # (the server writes a NUL byte before the marker, see
-            # ExitStatusFilter)
-            self.exit_status_marker = b"\x00" + marker.encode("ascii")
         self.resize_handler_called = False
         if tty_mode is None:
             tty_mode = isatty()

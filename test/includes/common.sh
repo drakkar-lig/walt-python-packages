@@ -39,6 +39,16 @@ test_walt_cp() {
     walt $category cp $tempdir $target:/root/
     walt $category cp $target:/root/$(basename $tempdir)/testfile $checkfile
     diff $tempdir/testfile $checkfile
+    # if the remote command fails, the client must report it. (the
+    # destination validated by the server exists, but tar cannot replace
+    # a non-empty directory by a file.)
+    mkdir $tempdir/2
+    touch $tempdir/2/$(basename $tempdir)
+    if walt $category cp $tempdir/2/$(basename $tempdir) $target:/root/
+    then
+        echo "Failed: 'walt $category cp' did not report the error" >&2
+        return 1
+    fi
     rm -rf $tempdir $checkfile
 }
 
