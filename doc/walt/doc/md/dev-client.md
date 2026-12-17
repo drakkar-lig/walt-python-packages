@@ -164,6 +164,15 @@ are implemented on server side whenever possible.
 Next sections describe a few client modules still presenting some level of complexity.
 
 
+### Progress message process
+
+During file transfers and image builds (see `client/walt/client/transfer.py`), a child
+process displays the messages and a progress indicator (see `client/walt/client/progress.py`).
+Being a fork, it inherits the connections of the client to the server. The server only
+detects that a client is gone when these connections are closed, so this process must
+never outlive its parent: it stops by itself if the parent is killed.
+
+
 ### Interactive shell commands
 
 Interactive shell commands (e.g., `walt node shell`, `walt image shell`) are probably
