@@ -220,6 +220,7 @@ class ImageBuildSession(object):
         # request; it only reboots much later (e.g., on kernel panic).
         # The node needs a few seconds to restart its bootloader and
         # request boot files, so the export is updated in time.
+        # The exports update also removes our bind-mount of the rootfs.
         self._ibron_detaching = True
         wf.insert_steps([self._wf_ibron_reboot_node,
                          self._wf_ibron_unset_export,
@@ -294,6 +295,10 @@ class ImageBuildSession(object):
         # let the cleanup procedure know that this image-build-run-on-node
         # workflow is no longer running
         self._ibron_wf = None
+        # unblock image-build-runtime (unless the session was interrupted)
+        if self._ibron_task is not None:
+            self._ibron_task.return_result(None)
+            self._ibron_task = None
         wf.next()
 
     def cleanup(self):
@@ -303,6 +308,7 @@ class ImageBuildSession(object):
         # it is *not* called after each "RUN --on-node <cmd>" directive!
         if self._ibron_task is not None:
             self._ibron_task.interrupt()
+            self._ibron_task = None
         if self._ibron_detaching:
             # the workflow is detaching the node (rebooting it and then
             # removing the export): let it complete these steps.

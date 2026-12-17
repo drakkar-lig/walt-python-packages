@@ -9,12 +9,14 @@ from walt.common.tools import failsafe_makedirs
 from walt.server.exttools import mount, buildah
 from walt.server.mount.fhandles import prepare_nfs_export
 from walt.server.mount.tools import (
+        get_image_build_mount_path,
         get_image_mount_container_name,
         get_image_mount_image_name,
         get_image_mount_path,
         get_node_rw_mount_container_name,
         get_node_rw_mount_image_name,
         get_node_rw_mount_path,
+        image_build_print,
         image_exists,
         img_print,
         mount_exists,
@@ -29,6 +31,8 @@ USAGE:
 {sys.argv[0]} --image <img-id>
 or
 {sys.argv[0]} --node-rw <node-mac> <img-id> <img-fullname>
+or
+{sys.argv[0]} --image-build <build-id> <rootfs>
 """
 
 
@@ -47,6 +51,26 @@ def failsafe_buildah_from(log_print, image, cont_name):
     else:
         with serialized_mounts():
             buildah("from", "--pull-never", "--name", cont_name, image)
+
+
+def mount_container_for_nfs(cont_name):
+    """Mount a buildah container with the options needed for NFS exports."""
+    with serialized_mounts():
+        return buildah.mount(
+            "--storage-opt", "mountopt=nfs_export=on", cont_name)
+
+
+def publish_mount(overlay_path, mount_path):
+    """Make an overlay mount available to nodes, at mount_path.
+
+    All mounts exported to nodes (images, node-rw, image builds) must go
+    through this function: it performs the preparation they all need.
+    The caller should do its own changes in the overlay before this.
+    """
+    prepare_nfs_export(overlay_path)
+    failsafe_makedirs(mount_path)
+    with serialized_mounts():
+        mount("--bind", overlay_path, mount_path)
 
 
 def image_mount(log_print, image_id):
@@ -73,20 +97,12 @@ def image_mount(log_print, image_id):
             buildah.rm(cont_name)
     # re-start the buildah container from this image with setup changes
     failsafe_buildah_from(log_print, image_name, cont_name)
-    with serialized_mounts():
-        buildah_mount_path = buildah.mount(
-            "--storage-opt", "mountopt=nfs_export=on", cont_name)
-    prepare_nfs_export(buildah_mount_path)
-    # bind to mount_path
-    failsafe_makedirs(mount_path)
-    with serialized_mounts():
-        mount("--bind", buildah_mount_path, mount_path)
+    publish_mount(mount_container_for_nfs(cont_name), mount_path)
 
 
 def node_rw_mount(log_print, node_mac, image_id, image_fullname):
     mount_path = get_node_rw_mount_path(
             node_mac, image_id, image_fullname)
-    failsafe_makedirs(mount_path)
     # if server daemon was killed and restarted, the mount may
     # still be there
     if mount_exists(mount_path):
@@ -112,19 +128,25 @@ def node_rw_mount(log_print, node_mac, image_id, image_fullname):
         # we've just created the container
         new_container = True
     # mount the container content in a directory
-    with serialized_mounts():
-        buildah_mount_path = buildah.mount(
-            "--storage-opt", "mountopt=nfs_export=on", cont_name)
-    prepare_nfs_export(buildah_mount_path)
+    buildah_mount_path = mount_container_for_nfs(cont_name)
     # if the container is old, restart the setup() procedure
     # to ensure any change in server code having occurred since this
     # existing container was created is taken into account.
     if not new_container:
         setup(image_id, buildah_mount_path, log_print,
               process_image_spec=False)
-    # bind to mount_path
-    with serialized_mounts():
-        mount("--bind", buildah_mount_path, mount_path)
+    publish_mount(buildah_mount_path, mount_path)
+
+
+# When a Dockerfile includes "RUN --on-node <cmd>", the node boots the
+# container of the image build, which podman already mounted at <rootfs>,
+# in /var/lib/containers. We bind-mount it in /var/lib/walt because the
+# TFTP server cannot access files out of this directory.
+def image_build_mount(log_print, build_id, rootfs):
+    mount_path = get_image_build_mount_path(build_id)
+    if mount_exists(mount_path):
+        return  # nothing to do
+    publish_mount(rootfs, mount_path)
 
 
 def run():
@@ -141,6 +163,12 @@ def run():
         log_print = functools.partial(node_rw_print, node_mac)
         log_print("mounting...")
         node_rw_mount(log_print, node_mac, image_id, image_fullname)
+        log_print("mounting done")
+    elif len(sys.argv) == 4 and sys.argv[1] == "--image-build":
+        build_id, rootfs = sys.argv[2:]
+        log_print = functools.partial(image_build_print, build_id)
+        log_print("mounting...")
+        image_build_mount(log_print, build_id, rootfs)
         log_print("mounting done")
     else:
         sys.exit(USAGE)

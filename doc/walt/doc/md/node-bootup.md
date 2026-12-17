@@ -86,5 +86,10 @@ Notes and details:
     all pointing to the same structure described above. The `{mac_address}` is also present
     in two forms, together with the `{ip_address}` entry. This allows to deal with the
     limitations of the bootloaders and TFTP server remapping syntax.
+    While a node is handling a `RUN --on-node` directive (see
+    [`walt help show image-build`](image-build.md)), `[image_root]` is
+    `/var/lib/walt/image-builds/<build_id>/fs` instead. It is a bind-mount of the container
+    being built, because the TFTP server cannot access its original location in
+    `/var/lib/containers`.
 2.  This union of the NFS root and a virtual filesystem in RAM is a very important feature,
     see [`walt help show boot-modes`](boot-modes.md) for more info.
