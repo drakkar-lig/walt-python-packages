@@ -10,8 +10,8 @@ if sys.version_info[0] == 2:
 
 setup_info = {
     "name": "walt-node",
-    "version": "11.0",
-    "install_requires": ["walt-common==11.0"],
+    "version": "11.1",
+    "install_requires": ["walt-common==11.1"],
     "author": "WalT developers",
     "author_email": "walt-contact@univ-grenoble-alpes.fr",
     "keywords": "WalT testbed",
