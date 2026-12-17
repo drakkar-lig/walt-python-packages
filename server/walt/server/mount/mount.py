@@ -9,12 +9,14 @@ from walt.common.tools import failsafe_makedirs
 from walt.server.exttools import mount, buildah
 from walt.server.mount.fhandles import prepare_nfs_export
 from walt.server.mount.tools import (
+        get_image_build_mount_path,
         get_image_mount_container_name,
         get_image_mount_image_name,
         get_image_mount_path,
         get_node_rw_mount_container_name,
         get_node_rw_mount_image_name,
         get_node_rw_mount_path,
+        image_build_print,
         image_exists,
         img_print,
         mount_exists,
@@ -29,6 +31,8 @@ USAGE:
 {sys.argv[0]} --image <img-id>
 or
 {sys.argv[0]} --node-rw <node-mac> <img-id> <img-fullname>
+or
+{sys.argv[0]} --image-build <build-id> <rootfs>
 """
 
 
@@ -127,6 +131,19 @@ def node_rw_mount(log_print, node_mac, image_id, image_fullname):
         mount("--bind", buildah_mount_path, mount_path)
 
 
+# When a Dockerfile includes "RUN --on-node <cmd>", the node boots the
+# container of the image build, which podman already mounted at <rootfs>,
+# in /var/lib/containers. We bind-mount it in /var/lib/walt because the
+# TFTP server cannot access files out of this directory.
+def image_build_mount(log_print, build_id, rootfs):
+    mount_path = get_image_build_mount_path(build_id)
+    if mount_exists(mount_path):
+        return  # nothing to do
+    failsafe_makedirs(mount_path)
+    with serialized_mounts():
+        mount("--bind", rootfs, mount_path)
+
+
 def run():
     if len(sys.argv) == 3 and sys.argv[1] == "--image":
         image_id = long_image_id(sys.argv[2])
@@ -141,6 +158,12 @@ def run():
         log_print = functools.partial(node_rw_print, node_mac)
         log_print("mounting...")
         node_rw_mount(log_print, node_mac, image_id, image_fullname)
+        log_print("mounting done")
+    elif len(sys.argv) == 4 and sys.argv[1] == "--image-build":
+        build_id, rootfs = sys.argv[2:]
+        log_print = functools.partial(image_build_print, build_id)
+        log_print("mounting...")
+        image_build_mount(log_print, build_id, rootfs)
         log_print("mounting done")
     else:
         sys.exit(USAGE)

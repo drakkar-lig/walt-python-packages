@@ -65,10 +65,11 @@ class SSAPI(APISession):
     @api_expose_method
     def image_build_run_on_node_cleanup(self, context, session_id):
         session = self.get_session_object(session_id)
-        # No need to make the client wait, we can handle that
-        # asynchronously. So we don't pass context.task in this case.
+        # The caller must wait for the end of this procedure: podman will
+        # continue the build (and umount this container) when it returns,
+        # so our own mount of the container must be removed before.
         session.image_build_run_on_node_resume_workflow(
-                None, None)
+                None, context.task)
 
     @api_expose_method
     def image_build_save_pid_file(self, context, session_id, pid_file):

@@ -47,6 +47,8 @@ from walt.server.mount.tools import (
         detect_mounts,
         discard_mount_images,
         mount_exists,
+        get_image_build_id,
+        get_image_build_mount_path,
         get_image_mount_path,
         get_node_rw_mount_path,
         get_node_rw_relative_mount_path,
@@ -133,8 +135,7 @@ def get_grace_time_recall():
 
 
 def detect_mounts_status():
-    status = set()
-    image_mounts, node_rw_mounts = detect_mounts()
+    image_mounts, node_rw_mounts, build_mounts = detect_mounts()
     if len(image_mounts) > 0:
         mount_image_status = set(
                 "MOUNT-IMAGE " + image_mounts.image_id)
@@ -147,13 +148,19 @@ def detect_mounts_status():
                       node_rw_mounts.image_fullname)
     else:
         mount_node_rw_status = set()
-    return mount_image_status, mount_node_rw_status
+    if len(build_mounts) > 0:
+        mount_build_status = set(
+                "MOUNT-BUILD " + build_mounts.build_id)
+    else:
+        mount_build_status = set()
+    return mount_image_status, mount_node_rw_status, mount_build_status
 
 
 def extract_mounts_status(status):
     status = np.array(sorted(status), str)
     mask_mounts = np.char.startswith(status, "MOUNT-IMAGE")
     mask_mounts |= np.char.startswith(status, "MOUNT-NODE-RW")
+    mask_mounts |= np.char.startswith(status, "MOUNT-BUILD")
     return set(status[mask_mounts])
 
 
@@ -268,13 +275,17 @@ def prepare():
 # - walt node name
 
 def update(auto_recall=False):
-    mount_image_status, mount_node_rw_status = detect_mounts_status()
-    curr_mounts_status = mount_image_status | mount_node_rw_status
+    (mount_image_status, mount_node_rw_status,
+     mount_build_status) = detect_mounts_status()
+    curr_mounts_status = (
+        mount_image_status | mount_node_rw_status | mount_build_status)
     old_status = read_status_file(curr_mounts_status)
     # -- query exports info from main server daemon
     # ibe: image-build export (temporary export for "RUN --on-node <cmd>")
     with SSAPILink() as server:
         db_nodes, unknown_rpis, free_ips, ibe_nodes = server.get_exports_info()
+    ibe_build_ids = np.array(
+            list(map(get_image_build_id, ibe_nodes.rootfs)), dtype=object)
     # -- declare dirs
     mac_dirs = "DIR " + db_nodes.mac
     # -- declare ip, name and mac-dash symlinks
@@ -294,7 +305,7 @@ def update(auto_recall=False):
                 rw_nodes_not_ibe.image_id,
                 rw_nodes_not_ibe.image
             ),
-            ibe_nodes.rootfs
+            "../../image-builds/" + ibe_build_ids + "/fs"
     ))
     fs_rw_symlink_macs = np.concatenate((
             rw_nodes_not_ibe.mac,
@@ -346,8 +357,9 @@ def update(auto_recall=False):
                       rw_nodes.mac + " " +
                       rw_nodes.image_id + " " +
                       rw_nodes.image)
-    # image build exports
-    image_build_exports = ("EXPORT-ROOTFS " + ibe_nodes.rootfs)
+    # image build mounts
+    build_mounts = ("MOUNT-BUILD " + ibe_build_ids)
+    build_rootfs = dict(zip(ibe_build_ids, ibe_nodes.rootfs))
     # if we were in the grace time period before unmounting a mountpoint
     # but we now need it again, discard its grace time deadline.
     discard_grace_time_of_directives(image_mounts)
@@ -357,7 +369,7 @@ def update(auto_recall=False):
         mac_dirs, mac_dash_symlinks, ip_symlinks, name_symlinks,
         fs_ro_symlinks, fs_rw_symlinks, tftp_symlinks, persist_symlinks,
         free_ip_symlinks, unknown_rpis_symlinks,
-        image_mounts, node_rw_mounts, image_build_exports), dtype=object))
+        image_mounts, node_rw_mounts, build_mounts), dtype=object))
     if status == old_status:
         # nothing changed
         return
@@ -422,6 +434,16 @@ def update(auto_recall=False):
                     else:
                         discard_grace_time_of_directives((directive,))
                         removed_mounts.append(args)
+                elif args[0] == "MOUNT-BUILD":
+                    if not mount_exists(get_image_build_mount_path(args[1])):
+                        # the status file contains invalid information
+                        print("Exports state file "
+                              "references a missing image build mount.")
+                        valid_status = False
+                        break
+                    # No grace time here: the node was already rebooted, and
+                    # podman will continue the build with this container.
+                    removed_mounts.append(args)
         if valid_status:
             # -- check new entries
             for directive in sorted(status - old_status):
@@ -456,6 +478,15 @@ def update(auto_recall=False):
                         valid_status = False
                         break
                     added_mounts.append(args)
+                elif args[0] == "MOUNT-BUILD":
+                    build_id = args[1]
+                    if mount_exists(get_image_build_mount_path(build_id)):
+                        # the status file contains invalid information
+                        print("Exports state file "
+                              "misses an existing image build mount.")
+                        valid_status = False
+                        break
+                    added_mounts.append(args + [build_rootfs[build_id]])
         # check if we can proceed or we need to retry
         if not valid_status:
             # loop and retry with a cleaned up status
@@ -498,7 +529,7 @@ def update(auto_recall=False):
 # down.
 #
 # In this case, we have to:
-# 1. unmount images and node-rw mounts
+# 1. unmount images, node-rw and image build mounts
 # 2. clear walt-owned NFS and NBFS exports
 # 3. direct 'tftp' symlinks to the 'tftp-static' directory
 #
@@ -520,8 +551,10 @@ def wf_discard_mount_images(wf, **env):
 
 
 def cleanup():
-    mount_image_status, mount_node_rw_status = detect_mounts_status()
-    curr_mounts_status = mount_image_status | mount_node_rw_status
+    (mount_image_status, mount_node_rw_status,
+     mount_build_status) = detect_mounts_status()
+    curr_mounts_status = (
+        mount_image_status | mount_node_rw_status | mount_build_status)
     old_status = read_status_file(curr_mounts_status)
     status = old_status.copy()
     # remove mounts from the status

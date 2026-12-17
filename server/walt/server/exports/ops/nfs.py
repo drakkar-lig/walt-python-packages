@@ -6,6 +6,7 @@ from random import randbytes
 
 from walt.common.tools import succeeds
 from walt.server.mount.tools import (
+        get_image_build_mount_path,
         get_image_mount_path,
         get_node_rw_mount_path,
 )
@@ -145,16 +146,14 @@ def wf_compute_nfs_info(wf, new_status, db_nodes, **env):
         _fill_fsids(arr_exports)
     wf.update_env(persist_exports=arr_exports)
     # compute image build exports
-    mask_ibe = np.char.startswith(new_status, "EXPORT-ROOTFS")
-    image_build_exports = new_status[mask_ibe]
-    arr_exports = np.empty(len(image_build_exports), DT_EXPORT)
-    if len(image_build_exports) > 0:
-        image_build_exports_args = np_split_words(image_build_exports)
-        arr_exports["path"] = image_build_exports_args[:,1]
-        # The exported paths belong to /var/lib/containers here, a directory
-        # that WALT does not manage, so we should not create ".fsid" files
-        # there. Thus the volatile parameter. This kind of export is very
-        # temporary anyway.
+    mask_ibe = np.char.startswith(new_status, "MOUNT-BUILD")
+    build_mounts = new_status[mask_ibe]
+    arr_exports = np.empty(len(build_mounts), DT_EXPORT)
+    if len(build_mounts) > 0:
+        build_ids = np_split_words(build_mounts)[:,1]
+        arr_exports["path"] = get_image_build_mount_path(build_ids)
+        # This kind of export is very temporary, so there is no need to
+        # save the fsid in a ".fsid" file. Thus the volatile parameter.
         _fill_fsids(arr_exports, volatile=True)
     wf.update_env(image_build_exports=arr_exports)
     wf.next()

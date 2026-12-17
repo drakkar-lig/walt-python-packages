@@ -12,7 +12,8 @@ from walt.server.tools import serialized
 SERIALIZED_MOUNTS_LOCK = Path("/var/lib/walt/mount.lock")
 
 
-# Note: the following 4 functions can also work with numpy array arguments
+# Note: the following functions get_*_path() can also work with numpy
+# array arguments.
 
 def get_image_mount_path(image_id):
     return "/var/lib/walt/images/" + image_id + "/fs"
@@ -25,6 +26,16 @@ def get_node_rw_relative_mount_path(image_id, image_fullname):
 def get_node_rw_mount_path(node_mac, image_id, image_fullname):
     return ("/var/lib/walt/nodes/" + node_mac + "/" +
             get_node_rw_relative_mount_path(image_id, image_fullname))
+
+
+def get_image_build_mount_path(build_id):
+    return "/var/lib/walt/image-builds/" + build_id + "/fs"
+
+
+def get_image_build_id(rootfs):
+    # rootfs is the path where buildah mounted the container of the build:
+    # /var/lib/containers/storage/overlay/<layer-id>/merged
+    return Path(rootfs).parent.name
 
 
 def long_image_id(image_id):
@@ -84,6 +95,13 @@ def node_rw_print(node_mac, msg, **kwargs):
             print(f"node-rw {node_mac}: {line}", **kwargs)
 
 
+def image_build_print(build_id, msg, **kwargs):
+    for line in msg.splitlines():
+        line = line.strip()
+        if len(line) > 0:
+            print(f"image-build {build_id[:12]}: {line}", **kwargs)
+
+
 # There seem to be a race condition rarely occurring
 # when mounting walt images in parallel.
 # When the problem occurs, "buildah mount" seems to
@@ -131,6 +149,7 @@ IMAGE_MOUNT_DTYPE = np.dtype([('image_id', object)])
 NODE_RW_MOUNT_DTYPE = np.dtype([('node_mac', object),
                                 ('image_id', object),
                                 ('image_fullname', object)])
+IMAGE_BUILD_MOUNT_DTYPE = np.dtype([('build_id', object)])
 
 def detect_mounts():
     lines = findmnt("-t", "overlay", "-n", "-o", "target").splitlines()
@@ -153,7 +172,14 @@ def detect_mounts():
         node_rw_mounts.image_fullname = words_arr[:, 8]
         node_rw_mounts.image_fullname += '/'
         node_rw_mounts.image_fullname += words_arr[:, 9]
-    return image_mounts, node_rw_mounts
+    build_mps = mps[np.char.startswith(mps, "/var/lib/walt/image-builds/")]
+    build_mounts = np.empty(len(build_mps), IMAGE_BUILD_MOUNT_DTYPE)
+    build_mounts = build_mounts.view(np.recarray)
+    if len(build_mps) > 0:
+        build_ids = np.char.replace(
+                build_mps, "/var/lib/walt/image-builds/", "")
+        build_mounts.build_id = np.char.replace(build_ids, "/fs", "")
+    return image_mounts, node_rw_mounts, build_mounts
 
 
 def discard_mount_images():

@@ -6,10 +6,12 @@ from pathlib import Path
 
 from walt.server.exttools import umount, buildah, lsof
 from walt.server.mount.tools import (
+        get_image_build_mount_path,
         get_image_mount_path,
         get_node_rw_mount_path,
         mount_exists,
         serialized_mounts,
+        image_build_print,
         img_print,
         node_rw_print,
         long_image_id,
@@ -101,6 +103,14 @@ def node_rw_umount(log_print, preserve_container,
             buildah.rmi(image_name)
 
 
+def image_build_umount(log_print, build_id):
+    mount_path = get_image_build_mount_path(build_id)
+    do_umount(mount_path, log_print)
+    # podman manages the container, we just remove our mount point
+    os.rmdir(mount_path)
+    os.rmdir(os.path.dirname(mount_path))
+
+
 def run():
     if len(sys.argv) == 3 and sys.argv[1] == "--image":
         image_id = long_image_id(sys.argv[2])
@@ -122,6 +132,12 @@ def run():
         log_print("un-mounting...")
         node_rw_umount(log_print, preserve_container,
                        node_mac, image_id, image_fullname)
+        log_print("un-mounting done")
+    elif len(sys.argv) == 3 and sys.argv[1] == "--image-build":
+        build_id = sys.argv[2]
+        log_print = functools.partial(image_build_print, build_id)
+        log_print("un-mounting...")
+        image_build_umount(log_print, build_id)
         log_print("un-mounting done")
     else:
         sys.exit(USAGE)
