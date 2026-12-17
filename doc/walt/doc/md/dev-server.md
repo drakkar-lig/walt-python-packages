@@ -340,6 +340,7 @@ class allows to clarify the suite of steps to perform:
             wf_soft_reboot_nodes,
             wf_hard_reboot_virtual_nodes,
             wf_hard_reboot_nodes,
+            wf_defer_reboots,
             wf_reply_requester,
         ],
         **env

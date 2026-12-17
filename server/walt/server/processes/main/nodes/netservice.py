@@ -6,6 +6,7 @@ from collections import defaultdict
 from time import time
 
 from walt.common.tcp import Requests
+from walt.server.tools import np_lookup
 
 # Coding rule: avoid python loops over nodes in this module, delegate this
 # work to numpy (masks, np.isin(), np_lookup()...) or to C builtins (e.g.,
@@ -42,13 +43,6 @@ get_ip = operator.attrgetter("ip")
 DEFERRED_REBOOTS_DT = np.dtype([("mac", object), ("ip", object),
                                 ("name", object), ("deadline", float),
                                 ("cause", object)])
-
-
-def np_lookup(column, mapping, default=None):
-    """vectorized dict lookup with a default value for missing keys"""
-    # mapping.get is a C builtin (no python frame to trace), and the scalar
-    # 'default' is broadcast as its second argument.
-    return np.vectorize(mapping.get, otypes="O")(column, default)
 
 
 class NodeNetServiceListener:

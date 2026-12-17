@@ -68,6 +68,13 @@ def np_split_words(arr):
     return result
 
 
+def np_lookup(column, mapping, default=None):
+    """vectorized dict lookup with a default value for missing keys"""
+    # mapping.get is a C builtin (no python frame to trace), and the scalar
+    # 'default' is broadcast as its second argument.
+    return np.vectorize(mapping.get, otypes="O")(column, default)
+
+
 def np_record_to_dict(record):
     return dict(zip(record.dtype.names,record))
 
