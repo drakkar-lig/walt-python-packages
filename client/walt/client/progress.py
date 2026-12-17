@@ -17,7 +17,13 @@ class ProgressMessageProcess(Process):
         return self
 
     def __exit__(self, type, value, traceback):
-        self.queue.put((0,))
+        if type is None:
+            status = "done"
+        elif issubclass(type, KeyboardInterrupt):
+            status = "interrupted"
+        else:
+            status = "failed"
+        self.queue.put((0, status))
         self.join()
 
     def print_status(self, status, termination="\r"):
@@ -45,9 +51,8 @@ class ProgressMessageProcess(Process):
                 continue
             # there is input in the queue
             if req[0] == 0:
-                # regular end: we should notify that we
-                # are done and stop
-                self.print_status("done", "\n")
+                # end of processing: print the final status and stop
+                self.print_status(req[1], "\n")
                 break
             else:
                 # print the provided msg and continue
