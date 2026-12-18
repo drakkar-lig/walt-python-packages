@@ -10,8 +10,8 @@ if sys.version_info[0] == 2:
 
 setup_info = {
     "name": "walt-virtual",
-    "version": "11.1",
-    "install_requires": ["walt-common==11.1"],
+    "version": "0.50",
+    "install_requires": ["walt-common==0.50"],
     "author": "WalT developers",
     "author_email": "walt-contact@univ-grenoble-alpes.fr",
     "keywords": "WalT testbed",
