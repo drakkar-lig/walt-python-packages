@@ -3,6 +3,7 @@ import contextlib
 
 import pytest
 from walt.server.mount import mount as mount_mod
+from walt.server.mount.setup import fix_boot_firmware_mount
 
 IMAGE_ID = "a" * 64
 BUILD_ID = "b" * 64
@@ -47,3 +48,30 @@ def test_mounts_prepared_for_nfs(monkeypatch, function, args):
     function(print, *args)
     assert calls == [("prepare", OVERLAY), ("mount", "--bind", OVERLAY)]
 
+
+def test_fix_boot_firmware_mount(tmp_path):
+    units = tmp_path / "etc/systemd/system"
+    units.mkdir(parents=True)
+    # image without this unit: nothing to do
+    fix_boot_firmware_mount(str(tmp_path))
+    assert list(units.iterdir()) == []
+    # image with this unit
+    (units / "boot-firmware.mount").touch()
+    fix_boot_firmware_mount(str(tmp_path))
+    conf_path = units / "boot-firmware.mount.d/walt.conf"
+    assert "\nDefaultDependencies=no\n" in conf_path.read_text()
+    # setup() may be called again on the same filesystem
+    mtime = conf_path.stat().st_mtime_ns
+    fix_boot_firmware_mount(str(tmp_path))
+    assert conf_path.stat().st_mtime_ns == mtime
+
+
+def test_fix_boot_firmware_mount_already_fixed(tmp_path):
+    # recent images include the fix in the unit itself
+    units = tmp_path / "etc/systemd/system"
+    units.mkdir(parents=True)
+    (units / "boot-firmware.mount").write_text(
+        "[Unit]\nConditionVirtualization=!container\n"
+        "DefaultDependencies=no\n\n[Mount]\nWhat=/boot/firmware\n")
+    fix_boot_firmware_mount(str(tmp_path))
+    assert not (units / "boot-firmware.mount.d").exists()

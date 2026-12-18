@@ -1,6 +1,7 @@
 import json
 import os
 import os.path
+import re
 import shlex
 import subprocess
 import sys
@@ -195,6 +196,44 @@ def update_timezone(mount_path):
     image_etc_localtime.symlink_to(tz_file)
 
 
+# The raspberry pi debian images have a systemd unit boot-firmware.mount,
+# which bind-mounts /boot/firmware on itself, wanted by local-fs.target.
+# When the root filesystem is a read-write NFS mount, with no overlay
+# (boot mode network-persistent, or "RUN --on-node" of image builds),
+# systemd discovers that this is a network mount once it is mounted, and
+# then orders it with remote-fs.target instead of local-fs.target. But the
+# pending start job of local-fs.target is not re-evaluated, so it remains
+# waiting forever, and the bootup stops there (no sshd, etc.).
+# We avoid this by disabling these automatic dependencies with a drop-in
+# file. Recent images include this fix in the unit itself: in this case we
+# leave the image unchanged.
+BOOT_FIRMWARE_MOUNT_UNIT = "etc/systemd/system/boot-firmware.mount"
+BOOT_FIRMWARE_MOUNT_CONF = """\
+# Written by WalT server: avoid blocking local-fs.target when the root
+# filesystem is a network mount.
+[Unit]
+DefaultDependencies=no
+"""
+NO_DEFAULT_DEPS_RE = re.compile(
+    r"^\s*DefaultDependencies\s*=\s*(no|false|off|0)\s*$",
+    re.IGNORECASE | re.MULTILINE)
+
+
+def fix_boot_firmware_mount(mount_path):
+    unit_path = Path(mount_path) / BOOT_FIRMWARE_MOUNT_UNIT
+    if not unit_path.exists() and not unit_path.is_symlink():
+        return
+    # (an absolute symlink would target a file of the server)
+    if (_is_regular_file(unit_path) and
+            NO_DEFAULT_DEPS_RE.search(unit_path.read_text(errors="replace"))):
+        return  # the image already includes the fix
+    conf_path = Path(f"{unit_path}.d") / "walt.conf"
+    if (not conf_path.exists() or
+            conf_path.read_text() != BOOT_FIRMWARE_MOUNT_CONF):
+        conf_path.parent.mkdir(exist_ok=True)
+        conf_path.write_text(BOOT_FIRMWARE_MOUNT_CONF)
+
+
 def generate_boot_sig(mount_path, log_print):
     mount_path = Path(mount_path)
     boot_img_path = mount_path / "boot" / "rpi-5-b" / "boot.img"
@@ -379,6 +418,8 @@ def _setup(image_id, mount_path, log_print, process_image_spec=True):
     fix_ptp(mount_path, log_print)
     # update timezone if the OS is using the standard Linux setup
     update_timezone(mount_path)
+    # fix a unit of raspberry pi images blocking some boot modes
+    fix_boot_firmware_mount(mount_path)
     # generate rpi's boot.sig if a boot.img file is found
     generate_boot_sig(mount_path, log_print)
     # write the VPN features of the image for RPi5 VPN nodes
